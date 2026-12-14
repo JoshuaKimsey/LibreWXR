@@ -239,6 +239,32 @@ contract keeps clients dumb (frame time is generation time, per RainViewer's own
 docs), and repeated scans are a backend content problem for the backend to fix.
 Planned for 1.2.0, after the 1.1.0 alerts-artifact line.
 
+### Alerts ingest log hygiene (InaTEWS malformed polygons)
+
+No tracking issue yet - file one when scheduling this.
+
+- [ ] Demote the per-ring `Dropping unrecoverable polygon` WARNING
+  (`alerts_fetcher.py`, one line per bad `<polygon>`, re-logged every 300 s
+  cycle) to DEBUG, and emit one aggregated WARNING per source per fetch cycle
+  carrying a count and the CAP URL. Observed volume: the Indonesian BMKG
+  nowcast feed (`id-inatews-id`) publishes ~19 CAPs/hour during convective
+  afternoons with degenerate rings (identical/duplicated vertices,
+  zero-area slivers), so the per-ring lines flood the log and its WARNING+
+  file mirror. The condition itself is correct and upstream-driven - the
+  v0.6.1 crash fix (`cca95cd`) was caused by the same feed - and only the
+  logging changes; no behaviour change.
+- [ ] Give the fully-dropped case a visible trace alongside the demotion: an
+  alert whose only geometry is an unrecoverable ring is dropped entirely at
+  DEBUG (no geocode provider covers Indonesia), so the aggregated WARNING
+  is the only operator signal that real thunderstorm alerts vanished.
+
+Separate decision, deliberately not part of this fix: whether to salvage
+point-like degenerate rings by buffering a collapsed ring's centroid by a
+few km, so BMKG thunderstorm cells appear on the map instead of being
+dropped - a product call on inventing area upstream never specified.
+
+Planned for v1.1.1 (small, log-only).
+
 ### Your ideas here
 
 - [ ] Placeholder: community feedback items TBD.
