@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Optional
 
@@ -77,6 +78,90 @@ _EXCLUDED_SOURCE_IDS = frozenset({
 
 
 # ---------------------------------------------------------------------------
+# Alert-type policy (ingest-time filter)
+# ---------------------------------------------------------------------------
+#
+# Not every CAP alert is weather: Canada's Alert Ready feed mixes AMBER,
+# Silver and criminal-activity alerts into the same national feed as storm
+# warnings, and test messages ride along with real ones.  The policy, in
+# order:
+#
+# 1. Test messages (``<status>Test</status>``) are dropped.
+# 2. Alerts in an always-kept category are kept: meteorological, geological,
+#    environmental, health, fire, CBRNE, safety, transport and infrastructure
+#    -- that covers weather plus the all-hazard emergency classes (earthquake,
+#    hazmat, evacuation, civil emergency, 911 outages, ...).
+# 3. Inside the gated categories (security, rescue, other) only known
+#    important event codes are kept, which drops AMBER / Silver /
+#    missing-person / criminal-activity alerts whatever category an issuer
+#    picked.
+# 4. A missing or unrecognised category is kept, so a malformed or
+#    non-standard feed never loses its alerts (fail-open).
+# 5. Every drop is logged -- DEBUG for test messages, INFO otherwise.
+#
+# Event codes come from Canada's CAP-CP profile (``civil``, ``civilEmerg``,
+# ``terrorism``, ``dangerPerson``) and US SAME (``CEM``, ``CDW``, ``LAE``,
+# ``EVI``, ``SPW``); matching is case-insensitive and ignores the valueName.
+
+_ALWAYS_KEEP_CATEGORIES = frozenset({
+    "met",
+    "geo",
+    "env",
+    "environment",
+    "health",
+    "fire",
+    "cbrne",
+    "safety",
+    "transport",
+    "infra",
+})
+
+_GATED_CATEGORIES = frozenset({"security", "rescue", "other"})
+
+_GATED_KEEP_EVENT_CODES = frozenset({
+    "civilemerg",
+    "civil",
+    "terrorism",
+    "dangerperson",
+    "cem",
+    "cdw",
+    "lae",
+    "evi",
+    "spw",
+})
+
+
+def _alert_is_wanted(categories: list[str], event_codes: list[str]) -> bool:
+    """True when an alert should be ingested under the type policy.
+
+    Fail-open by design: no categories at all, or only unrecognised category
+    strings, means the alert is kept -- losing a weather warning to a
+    malformed feed would be worse than listing one stray non-weather alert.
+    """
+    if not settings.alerts_filter_enabled:
+        return True
+
+    normalised_categories = [
+        category.strip().lower()
+        for category in categories
+        if isinstance(category, str) and category.strip()
+    ]
+    normalised_codes = [
+        code.strip().lower()
+        for code in event_codes
+        if isinstance(code, str) and code.strip()
+    ]
+
+    if not normalised_categories:
+        return True
+    if any(c in _ALWAYS_KEEP_CATEGORIES for c in normalised_categories):
+        return True
+    if any(c in _GATED_CATEGORIES for c in normalised_categories):
+        return any(code in _GATED_KEEP_EVENT_CODES for code in normalised_codes)
+    return True
+
+
+# ---------------------------------------------------------------------------
 # CAP XML parsing helpers (adapted from Pirate Weather WMO_Alerts_Local.py)
 # ---------------------------------------------------------------------------
 
@@ -123,6 +208,10 @@ def _extract_polygons_from_cap(
         cap_ns = root.tag.split("}")[0].strip("{")
         ns = {"cap": cap_ns}
 
+    if _cap_text(root, "status", ns).lower() == "test":
+        logger.debug("Dropped test CAP alert for %s (%s)", source_id, cap_url)
+        return results
+
     seen_languages: set[str] = set()
 
     for info in root.findall(".//cap:info" if ns else ".//info", ns):
@@ -142,6 +231,35 @@ def _extract_polygons_from_cap(
 
         urgency = _cap_text(info, "urgency", ns)
         if urgency.lower() == "past":
+            continue
+
+        # Alert-type policy: an <info> may carry several <category> elements
+        # and several <eventCode> blocks (one per profile).
+        categories = [
+            (child.text or "").strip()
+            for child in info
+            if _local_name(child.tag) == "category"
+        ]
+        event_codes: list[str] = []
+        for code_elem in info:
+            if _local_name(code_elem.tag) != "eventCode":
+                continue
+            for value_elem in code_elem:
+                if _local_name(value_elem.tag) != "value":
+                    continue
+                value = (value_elem.text or "").strip()
+                if value:
+                    event_codes.append(value)
+
+        if not _alert_is_wanted(categories, event_codes):
+            logger.info(
+                "Dropped non-weather alert for %s "
+                "(category=%r event=%r codes=%r)",
+                source_id,
+                categories,
+                _cap_text(info, "event", ns),
+                event_codes,
+            )
             continue
 
         # Event / headline / description logic (from Pirate Weather)
@@ -601,16 +719,34 @@ class WMOAlertsFetcher:
         interval: int = 300,
         timeout: float = 30.0,
         concurrency: int = 5,
+        on_store_update: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         self._store = store
         self._interval = interval
         self._timeout = timeout
         self._concurrency = concurrency
+        self._on_store_update = on_store_update
         self._client: Optional[httpx.AsyncClient] = None
         self._task: Optional[asyncio.Task] = None
         self._geocode_providers = build_default_providers()
         self._tables_ready = asyncio.Event()
         self._cache_dir = Path(cache_dir) if cache_dir else None
+
+    async def _notify_store_update(self) -> None:
+        """Run the post-update hook after a store mutation.
+
+        Called after every ``replace_all`` — successful, empty, or degraded
+        (``fetch_success=False``) — so the pipeline's alerts artifact never
+        lags the in-memory store.  The hook owns its own failure handling;
+        this guard exists so a raising hook can never break the fetch loop
+        that must keep running to recover the store.
+        """
+        if self._on_store_update is None:
+            return
+        try:
+            await self._on_store_update()
+        except Exception:
+            logger.exception("Alerts post-update hook failed")
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -769,7 +905,39 @@ class WMOAlertsFetcher:
             # Skip cancelled or test alerts
             status = props.get("status", "").lower()
             msg_type = props.get("messageType", "").lower()
-            if status == "cancel" or msg_type == "test":
+            if status == "cancel" or status == "test" or msg_type == "test":
+                continue
+
+            # Alert-type policy: NWS ``eventCode`` maps a valueName to a list
+            # of codes (``{"SAME": ["CAE"]}``); tolerate it being absent, a
+            # plain string, or a list of strings.
+            categories = [props.get("category")]
+            raw_codes = props.get("eventCode")
+            event_codes: list[str] = []
+            if isinstance(raw_codes, str):
+                event_codes.append(raw_codes)
+            elif isinstance(raw_codes, dict):
+                for values in raw_codes.values():
+                    if isinstance(values, str):
+                        event_codes.append(values)
+                    elif isinstance(values, list):
+                        event_codes.extend(
+                            value for value in values if isinstance(value, str)
+                        )
+            elif isinstance(raw_codes, list):
+                event_codes.extend(
+                    value for value in raw_codes if isinstance(value, str)
+                )
+
+            if not _alert_is_wanted(categories, event_codes):
+                logger.info(
+                    "Dropped non-weather alert for %s "
+                    "(category=%r event=%r codes=%r)",
+                    "nws-api",
+                    categories,
+                    props.get("event", ""),
+                    event_codes,
+                )
                 continue
 
             # Geometry already in GeoJSON [lon, lat] order
@@ -834,6 +1002,7 @@ class WMOAlertsFetcher:
             nws_alerts = await self._await_nws(nws_task)
             kept = [a for a in self._store.alerts if a.source_id != "nws-api"]
             self._store.replace_all(kept + nws_alerts, fetch_success=False)
+            await self._notify_store_update()
             return
         sources_data = resp.json()
         sources = sources_data.get("sources", [])
@@ -845,6 +1014,7 @@ class WMOAlertsFetcher:
             nws_alerts = await self._await_nws(nws_task)
             kept = [a for a in self._store.alerts if a.source_id != "nws-api"]
             self._store.replace_all(kept + nws_alerts, fetch_success=False)
+            await self._notify_store_update()
             return
         wmo_all_data = resp.json()
         wmo_all_items = wmo_all_data.get("items", [])
@@ -994,6 +1164,7 @@ class WMOAlertsFetcher:
         self._store.replace_all(
             all_alerts, fetch_success=(feeds_ok > 0) or not source_ids
         )
+        await self._notify_store_update()
         logger.info(
             "Alerts updated: %d total (%d WMO + %d NWS) from %d/%d WMO feed URLs",
             len(all_alerts), len(all_alerts) - len(nws_alerts), len(nws_alerts),

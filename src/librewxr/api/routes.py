@@ -1949,98 +1949,15 @@ async def satellite_tile(
 # Alert helpers
 # ---------------------------------------------------------------------------
 
-def _parse_cap_time(value: str) -> int | None:
-    """Parse CAP ISO 8601 time string to Unix epoch."""
-    if not value:
-        return None
-    try:
-        return int(datetime.fromisoformat(value).timestamp())
-    except (ValueError, TypeError):
-        return None
-
-
-def _alert_not_expired(alert, now_utc: int) -> bool:
-    """Check if alert has not expired. Returns True for alerts without expires field."""
-    expires = _parse_cap_time(alert.expires)
-    return expires is None or expires > now_utc
-
-
-def build_alerts_response(
-    alerts: list[AlertEntry], *, simplify: float = 1000.0,
-) -> AlertsResponse:
-    """Build the alerts GeoJSON payload from an (already geo-filtered) list.
-
-    Shared by the ``/v2/alerts`` route and the WebSocket ``alerts`` topic.
-    Sync on purpose: the shapely union / simplify pass is the expensive
-    part and callers run this in a worker thread.
-    """
-    # Expiry filter
-    now_utc = int(time.time())
-    alerts = [a for a in alerts if _alert_not_expired(a, now_utc)]
-
-    # Build GeoJSON features from WMO alerts
-    deg_per_meter = simplify / 111_000.0 if simplify > 0 else 0.0
-    from shapely.geometry import mapping
-    from shapely.ops import unary_union
-    from shapely.errors import GEOSException
-    features: list[GeoJSONFeature] = []
-
-    # Multi-area CAP alerts (Bulgaria, Romania, France, ...) arrive as many
-    # AlertEntry objects sharing one url, each with its own region polygon.
-    # Group by url and union the group's polygons so one feature carries the
-    # full footprint instead of only the first region's polygon.
-    by_uri: dict[str, list] = {}
-    for alert in alerts:
-        by_uri.setdefault(alert.url, []).append(alert)
-
-    for group in by_uri.values():
-        first = group[0]
-        # Repair at the request boundary: an invalid polygon reaching the
-        # union raises GEOSException (TopologyException) and 500s the whole
-        # endpoint. The store enforces validity at insert/snapshot load;
-        # this guards any geometry that slips past those chokepoints.
-        polygons = [
-            p for p in (
-                ensure_valid_polygon(a.polygon)
-                for a in group
-                if a.polygon is not None
-            )
-            if p is not None
-        ]
-        geom = None
-        if polygons:
-            try:
-                geom = unary_union(polygons)
-            except GEOSException:
-                geom = polygons[0]
-            if deg_per_meter > 0 and geom is not None:
-                try:
-                    geom = geom.simplify(deg_per_meter, preserve_topology=True)
-                except GEOSException:
-                    pass  # ship unsimplified rather than fail the request
-
-        regions: list[str] = []
-        for a in group:
-            if a.area_desc and a.area_desc not in regions:
-                regions.append(a.area_desc)
-
-        features.append(
-            GeoJSONFeature(
-                type="Feature",
-                properties=AlertProperties(
-                    title=first.event,
-                    severity=first.severity,
-                    time=_parse_cap_time(first.effective),
-                    expires=_parse_cap_time(first.expires),
-                    description=first.description,
-                    regions=regions,
-                    uri=first.url,
-                ),
-                geometry=mapping(geom) if geom is not None else None,
-            )
-        )
-
-    return AlertsResponse(type="FeatureCollection", features=features)
+# The alerts response builder and its CAP-time helpers live in the data layer
+# (``librewxr.data.alerts_response``) so the alerts artifact writer can package
+# the response without importing this module.  Re-exported here because the
+# WebSocket ``alerts`` topic and ``mcp.alerts_query`` import them from routes.
+from librewxr.data.alerts_response import (
+    _alert_not_expired,
+    _parse_cap_time,
+    build_alerts_response,
+)
 
 
 @router.get("/v2/alerts", response_model=AlertsResponse)
@@ -2061,13 +1978,23 @@ async def get_alerts(
     if not alerts_enabled or alerts_store is None:
         raise HTTPException(status_code=503, detail="Alerts not available")
 
-    alerts = alerts_store.alerts
+    # Fast path: the artifact packages the serialized whole-collection body
+    # for the default simplify, so the common no-params request never re-runs
+    # the shapely union / simplify pass.  A cold artifact returns b"" -- fall
+    # through to the scan path so it still serves an empty FeatureCollection
+    # exactly like a live-but-empty store.
+    if lat is None or lon is None:
+        if bbox is None and simplify == 1000.0:
+            packaged = await asyncio.to_thread(alerts_store.response_bytes)
+            if packaged:
+                # Returning a Response bypasses response_model serialization
+                # on purpose: the bytes are already the packaged
+                # ``AlertsResponse`` JSON built by the pipeline.
+                return Response(content=packaged, media_type="application/json")
 
     # Filter by point
     if lat is not None and lon is not None:
-        from shapely.geometry import Point
-        point = Point(lon, lat)
-        alerts = [a for a in alerts if a.polygon is not None and a.polygon.intersects(point)]
+        alerts = await asyncio.to_thread(alerts_store.alerts_at_point, lon, lat)
     # Filter by bbox
     elif bbox is not None:
         parts = bbox.split(",")
@@ -2079,11 +2006,13 @@ async def get_alerts(
             raise HTTPException(status_code=400, detail="bbox values must be numeric")
         if w < -180 or e > 180 or s < -90 or n > 90 or w > e or s > n:
             raise HTTPException(status_code=400, detail="bbox values out of range")
-        from shapely.geometry import box
-        bbox_poly = box(w, s, e, n)
-        alerts = [a for a in alerts if a.polygon is not None and a.polygon.intersects(bbox_poly)]
+        alerts = await asyncio.to_thread(alerts_store.alerts_in_bbox, w, s, e, n)
+    else:
+        # No spatial filter and a non-default simplify: full scan.
+        alerts = await asyncio.to_thread(alerts_store.alerts)
 
-    return build_alerts_response(alerts, simplify=simplify)
+    # The union / simplify pass is the expensive part; keep it off the loop.
+    return await asyncio.to_thread(build_alerts_response, alerts, simplify=simplify)
 
 
 # ---------------------------------------------------------------------------

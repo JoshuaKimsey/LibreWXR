@@ -161,6 +161,15 @@ Seconds between radar data fetches. Frame timestamps are always aligned to clock
 
 The default of 600 seconds (10 minutes) matches Rain Viewer's cadence. IEM publishes US composites every 5 minutes; MRMS publishes every 2 minutes. Setting the interval below 300 seconds is not recommended as most sources don't update faster than that.
 
+Cadence note: frames are stored on `LIBREWXR_FETCH_INTERVAL` slots, but regions scan
+upstream at their own pace - RRQPE, Taiwan CWA, MET Malaysia and PAGASA publish
+600-second scans, so any interval below 600 (e.g. 300) deterministically repeats the
+same scan across consecutive stored frames and the animation freezes between scans.
+Other sources repeat a scan whenever a slot's file is missing and the source's
+nearest/at-or-before fallback re-serves the previous one. The default 600 keeps every
+enabled region stepping one scan per frame. A server-side fix (interpolating slots
+that would repeat a scan) is planned for 1.2.0 - see `ROADMAP.md` and issue #69.
+
 | | |
 |---|---|
 | **Default** | `600` |
@@ -1641,6 +1650,15 @@ Deadline for one satellite fetch pass (list + download + decode). A hung S3 conn
 Fetches global weather alerts from severeweather.wmo.int. The geocode tables used to turn national area codes into polygons are downloaded on first startup and cached locally: MeteoAlarm geocodes (~33 MB), the DWD Warngebiete WFS GeoJSON layers (~12 MB) and the BoM AAC shapefiles (~22 MB, fetched over FTP). They are loaded once per process lifetime. Updates are clock-aligned (:00, :05, :10, …). US alerts come directly from the NWS API; zone-based alerts (e.g. Tornado Watches) are resolved to zone polygons at ingest, with zone geometries disk-cached for 30 days — no per-request NWS queries are needed. See [docs/alerts.md](alerts.md) for the full ingest, geocode-table and entry-semantics guide.
 
 ### `LIBREWXR_ALERTS_ENABLED`
+
+| | |
+|---|---|
+| **Default** | `true` |
+| **Type** | boolean |
+
+### `LIBREWXR_ALERTS_FILTER_ENABLED`
+
+Ingest-time alert-type filter. Drops test messages and law-enforcement / missing-person alerts (AMBER, Silver, criminal activity) from both ingest paths — the WMO CAP feeds and the NWS API — while keeping weather and all-hazard emergency alerts (earthquake, hazmat, evacuation, civil emergency, 911 outages, ...). Alerts with a missing or unrecognised category are kept, so a malformed feed never loses its alerts. Set to `false` to ingest every alert.
 
 | | |
 |---|---|
