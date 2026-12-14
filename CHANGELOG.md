@@ -7,6 +7,30 @@ and commit the result alongside the version bump.
 
 ---
 
+## [v1.1.0 — Alerts artifact, alert-type filter, fetch boundary fix](https://github.com/JoshuaKimsey/LibreWXR/releases/tag/v1.1.0)
+
+2026-12-14
+
+## Alerts moved out of `state.json` into a standalone SQLite artifact
+
+The data pipeline now writes alerts to `<cache_dir>/alerts/current.db` — per-alert rows carrying the polygon bounding box as SQL-prefilterable columns plus a compressed entry payload, and a `meta` table holding the `/health` scalars and the packaged no-params `/v2/alerts` body — instead of shipping them through the `state.json` snapshot. Intended effect: alerts-only fetch cycles reach every reader (render workers, the WebSocket `alerts` topic, the stdio MCP transport) without a `state.json` write, and the alert payload no longer inflates the snapshot that every other state change has to carry. `/v2/alerts` serves the packaged bytes for the default request so the body always reflects the last fetch cycle, while point/bbox queries prefilter artifact rows by bounding box and rebuild at request time. Response shapes are unchanged (RainViewer-compatible, with the GeoJSON builder now shared by the HTTP route, WS and MCP), and degraded behaviour is explicit: a cold or unreadable artifact serves a valid empty collection rather than failing the endpoint. Network-split deployments sync the artifact over the existing snapshot store.
+
+## Ingest-time alert-type filter (`LIBREWXR_ALERTS_FILTER_ENABLED`, default on)
+
+Test messages and law-enforcement / missing-person alerts — AMBER, Silver, criminal activity — are dropped at ingest on both the WMO CAP and NWS paths, while weather and all-hazard emergency alerts (earthquake, tsunami, hazmat, evacuation, shelter-in-place, civil emergency, 911 outages) are kept. This closes the bug where an Ontario AMBER alert appeared in the weather alerts list (#67). Rules, in order: tests dropped; always-kept categories kept; inside the gated law-enforcement categories only known important event codes survive; a missing or unrecognised category fails open so a malformed feed never loses its weather alerts; every drop is logged with its category and event codes. The filter runs pipeline-side, so a dropped alert never reaches the store, `/v2/alerts`, the WebSocket topic or the MCP tool.
+
+## Fetch boundary fix (#70)
+
+The radar refresh loop sleeps toward a wall-clock boundary on the monotonic clock, but the frame fetch used to re-read the wall clock to pick the slot — so a backward clock step during the sleep (NTP correction, VM pause) could make a cycle round into the already-stored slot and silently skip the newest radar frame. The loop now passes the boundary it slept toward into the fetch, making the slot it targets the slot it fetches whatever the clocks do. Callers without a boundary (initial backfill, tests) keep the clock-derived behaviour.
+
+## Also in this release
+
+- The fetch-interval vs scan-cadence contract is documented on `LIBREWXR_FETCH_INTERVAL` (a fetch interval below a region's scan cadence deterministically repeats scans and renders as freeze-then-jump animation), and the server-side scan-aligned frame interpolation fix is recorded on the ROADMAP for 1.2.0 (#69).
+- The source survey promotes the IMS (Israel) radar to Tier 1 after live licence and endpoint verification (#68).
+- The snapshot puller releases its parsed snapshot after page-cache priming, and the GMGSI S3 client is pinned to the NOAA bucket's region.
+
+---
+
 ## [v1.0.1 - Radar fetch reliability](https://github.com/JoshuaKimsey/LibreWXR/releases/tag/v1.0.1)
 
 2026-11-23
