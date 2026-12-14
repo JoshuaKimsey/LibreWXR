@@ -146,6 +146,14 @@ class RadarSourceContribution:
     and rendering as the bottom compositing tier even in a CONUS-only
     deployment.  The ``*_enabled`` per-source toggles and the global
     ``radar_enabled`` master switch still gate the contribution itself.
+
+    ``carry_forward`` lets the fetcher fill a slot the source has not
+    served yet with a copy of the region's previous frame.  A source that
+    routinely publishes later than the fetch cycle (IMS, ~10 min) turns it
+    off: its copies would stand in for most of the newest slots, playing
+    as rain jumping back in time, and a copy stops being re-fetched after
+    a few cycles or a restart.  Left missing instead, the region is
+    re-fetched every cycle until the real frame arrives.
     """
 
     regions: list[RegionDef]
@@ -158,6 +166,7 @@ class RadarSourceContribution:
         str, list[tuple[float, float]] | list[list[tuple[float, float]]],
     ] = field(default_factory=dict)
     always_enabled: bool = False
+    carry_forward: bool = True
 
 
 @dataclass

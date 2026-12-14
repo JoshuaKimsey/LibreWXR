@@ -94,6 +94,7 @@ in a memory-mapped ring buffer. Approximate per-frame memory:
 | `MYPENINSULAR` | Peninsular Malaysia + Singapore + N. Sumatra | MET Malaysia (12-radar composite) | <1 MB |
 | `MYEAST` | East Malaysia (Borneo) + Brunei | MET Malaysia (12-radar composite) | <1 MB |
 | `PHCOMP` | Philippines (Luzon, Visayas, Mindanao) | PAGASA PANAHON (9-radar mosaic) | ~4 MB |
+| `ILCOMP` | Israel + surroundings | IMS (Bet Dagan C-band radar) | ~1 MB |
 | `RRQPE` | Global 60S-70N band (always-on) | NOAA Enterprise Rain Rate GLB-5 | ~29 MB |
 
 Multiply by `LIBREWXR_MAX_FRAMES` (default 12) for the frame-store budget;

@@ -54,6 +54,10 @@ class RadarFetcher:
     # masking a genuine multi-cycle outage.
     _CARRY_FORWARD_MAX_INTERVALS = 2
 
+    # Regions whose source opted out of carry-forward (see
+    # ``RadarSourceContribution.carry_forward``); filled in ``__init__``.
+    _no_carry_forward: frozenset[str] = frozenset()
+
     # A carried-forward region is a stale copy standing in for a product
     # the source failed to serve.  Several sources can still serve the
     # missed slot from a short archive window afterwards (Météo-France's
@@ -158,6 +162,11 @@ class RadarFetcher:
             for region in contribution.regions:
                 if region.name in enabled_names:
                     self._sources.setdefault(region.name, contribution.instance)
+        self._no_carry_forward = frozenset(
+            region.name
+            for contribution in radar_contribs if not contribution.carry_forward
+            for region in contribution.regions
+        )
 
         # A provider returning ``None`` (e.g. ``mmd_enabled=False``) leaves
         # its regions out of ``self._sources``.  Drop those from the working
@@ -882,7 +891,7 @@ class RadarFetcher:
             # the prior frame's memmap so eviction of the source frame
             # later can't invalidate the carried data.
             already_have = (skip_regions or {}).get(ts, set())
-            missing = enabled_names - set(regions_data.keys()) - already_have
+            missing = enabled_names - set(regions_data.keys()) - already_have - self._no_carry_forward
             if missing:
                 # Batch the store lookups for every carry-forward level
                 # into one gather (each get_frame still takes the store's

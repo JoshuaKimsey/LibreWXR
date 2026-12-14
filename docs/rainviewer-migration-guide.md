@@ -207,7 +207,7 @@ Repeated requests for the same location hit the tile cache (the snapped origin i
 | Satellite | No (discontinued Jan 2026) | Yes (IR, 10-min) | Yes (GMGSI LW+VIS composite, hourly) |
 | Motion arrows | No | No | Yes |
 | Lightning | No | No | Yes |
-| Coverage | Global | Global | US, Canada, Europe, El Salvador, Japan (JMA HRPN), Taiwan, SE Asia radar + global RRQPE observed + global ECMWF IFS + regional NWP |
+| Coverage | Global | Global | US, Canada, Europe, El Salvador, Japan (JMA HRPN), Taiwan, SE Asia, Israel radar + global RRQPE observed + global ECMWF IFS + regional NWP |
 | Rate limits | Yes | Higher limits | None (self-hosted) |
 | Cost | Free | Subscription | Free (self-hosted) |
 
@@ -217,7 +217,7 @@ Repeated requests for the same location hit the tile cache (the snapped origin i
 
 These are things to be aware of but generally don't require code changes:
 
-- **Coverage area**: Rain Viewer sourced radar data globally from many countries. LibreWXR has high-resolution radar composites for the US, Canada, Europe, El Salvador (MARN/SNET), Japan (JMA HRPN), Taiwan (CWA QPESUMS), Peninsular Malaysia + Borneo + Brunei + Singapore + N. Sumatra (MET Malaysia), and the Philippines (PAGASA PANAHON), plus NOAA RRQPE — a global observed (satellite-derived) precipitation radar region covering the 60S-70N band — and a chain of regional NWP models (HRRR, HRRR-Alaska, HRDPS, JMA MSM, AROME Antilles, AROME Guyane, AROME Indien, AROME Ncaled, AROME Polyn, DMI DINI, ICON-EU, WRF-SMN) layered on top of ECMWF IFS. Outside the radar domains but inside the band, the precipitation layer is observed (RRQPE, satellite-derived); it is modelled only poleward of the band, in the fringe excluded by RRQPE's coverage polygon, and when RRQPE declines — at a few-km resolution where regional NWP applies, and at IFS 9 km elsewhere. If your users are primarily in any of these radar regions, the experience is equivalent or better.
+- **Coverage area**: Rain Viewer sourced radar data globally from many countries. LibreWXR has high-resolution radar composites for the US, Canada, Europe, El Salvador (MARN/SNET), Japan (JMA HRPN), Taiwan (CWA QPESUMS), Peninsular Malaysia + Borneo + Brunei + Singapore + N. Sumatra (MET Malaysia), the Philippines (PAGASA PANAHON), and Israel (IMS Bet Dagan), plus NOAA RRQPE — a global observed (satellite-derived) precipitation radar region covering the 60S-70N band — and a chain of regional NWP models (HRRR, HRRR-Alaska, HRDPS, JMA MSM, AROME Antilles, AROME Guyane, AROME Indien, AROME Ncaled, AROME Polyn, DMI DINI, ICON-EU, WRF-SMN) layered on top of ECMWF IFS. Outside the radar domains but inside the band, the precipitation layer is observed (RRQPE, satellite-derived); it is modelled only poleward of the band, in the fringe excluded by RRQPE's coverage polygon, and when RRQPE declines — at a few-km resolution where regional NWP applies, and at IFS 9 km elsewhere. If your users are primarily in any of these radar regions, the experience is equivalent or better.
 
 - **Data update cadence**: Both use 10-minute intervals. LibreWXR aligns to clock boundaries (:00, :10, :20, etc.) just like Rain Viewer; clients can also subscribe to `/v2/ws` pushes instead of re-fetching the catalog.
 
