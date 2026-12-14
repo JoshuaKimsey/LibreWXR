@@ -851,3 +851,137 @@ class TestRadarFetchTimeout:
             for r in caplog.records
             if r.levelno >= logging.WARNING
         )
+
+
+class TestBoundaryPassThrough:
+    """The refresh loop must pin the newest slot to the boundary it slept to.
+
+    Issue #70: the loop derives the next boundary from the wall clock and
+    sleeps on the monotonic clock.  If the wall clock steps backward during
+    that sleep, a fresh ``time.time()`` read inside ``_fetch_all_frames``
+    lands before the boundary, rounds the newest slot down onto the frame
+    already in the store, and the cycle exits without fetching.  The loop
+    therefore passes the boundary it slept toward.
+    """
+
+    @pytest.fixture
+    def small_region(self):
+        return RegionDef(
+            name="TESTREG",
+            west=0.0, east=3.2, south=0.0, north=3.2,
+            pixel_size=0.1, group="US",
+            grid_width=32, grid_height=32,
+        )
+
+    def _clocked_fetcher(self, monkeypatch, small_region, now, max_frames=3):
+        from librewxr.config import settings
+        interval = settings.fetch_interval
+
+        monkeypatch.setattr(settings, "max_frames", max_frames)
+        clock = {"now": float(now)}
+        monkeypatch.setattr(
+            "librewxr.data.fetcher.time.time", lambda: clock["now"],
+        )
+
+        store = FrameStore(max_frames=max_frames + 4)
+        tile_cache = TileCache(max_mb=1)
+        fetcher, source = _build_fetcher(
+            store, tile_cache, None, small_region,
+        )
+        return fetcher, source, store, clock, interval
+
+    @pytest.mark.asyncio
+    async def test_boundary_overrides_the_reread_clock(
+        self, monkeypatch, small_region,
+    ):
+        """A passed boundary keeps the newest slot fetchable even when the
+        wall clock sits a few milliseconds before it."""
+        from librewxr.config import settings
+
+        interval = settings.fetch_interval
+        b = 1001 * interval
+        fetcher, source, store, _clock, _interval = self._clocked_fetcher(
+            monkeypatch, small_region, b - 0.005,
+        )
+
+        # The previous slot is fully stored, so a round-down would skip the
+        # cycle as "all radar frames up to date".
+        await store.add_frame(RadarFrame(
+            timestamp=b - interval,
+            regions={"TESTREG": np.full(
+                (small_region.height, small_region.width), 77, dtype=np.uint8,
+            )},
+        ))
+
+        await fetcher._fetch_all_frames(boundary=b)
+        assert ("TESTREG", 0) in source.live_calls
+
+        # Without a boundary the clock-derived slot rounds down onto the
+        # already-stored frame and nothing is fetched for the newest slot.
+        source.live_calls.clear()
+        source.archive_calls.clear()
+        await fetcher._fetch_all_frames()
+        assert ("TESTREG", 0) not in source.live_calls
+
+    @pytest.mark.asyncio
+    async def test_loop_passes_the_boundary_it_slept_toward(
+        self, monkeypatch, small_region,
+    ):
+        """``_backfill_then_loop`` hands the computed boundary to the fetch,
+        even when the wall clock stepped backward during the sleep."""
+        from librewxr.config import settings
+
+        interval = settings.fetch_interval
+        b = 1001 * interval
+        fetcher, _source, _store, clock, _interval = self._clocked_fetcher(
+            monkeypatch, small_region, b - 1.0,
+        )
+
+        calls: list[tuple[int | None, float]] = []
+
+        async def record_fetch(boundary=None):
+            calls.append((boundary, time.time()))
+
+        async def noop(*_args, **_kwargs):
+            return None
+
+        fetcher._fetch_all_frames = record_fetch
+        fetcher._run_nowcast = noop
+        fetcher._run_storm_cells = noop
+        fetcher._fire_cycle_complete = noop
+
+        real_sleep = asyncio.sleep
+        stepped = {"done": False}
+
+        async def fake_sleep(secs):
+            if secs == 0:
+                await real_sleep(0)  # yield without stepping the clock
+                return
+            if not stepped["done"]:
+                # The loop always sleeps >= 1.0 s, so only its boundary
+                # sleep reaches here; step the wall clock backward once.
+                stepped["done"] = True
+                clock["now"] = b - 0.005
+            # Hand control back to the event loop: a real sleep suspends,
+            # and the patched loop would otherwise spin without yielding.
+            await real_sleep(0)
+
+        monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+        task = asyncio.create_task(fetcher._backfill_then_loop())
+        try:
+            for _ in range(1000):
+                if len(calls) >= 2:
+                    break
+                await asyncio.sleep(0)
+            assert len(calls) >= 2, calls
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        assert calls[0][0] is None  # initial backfill keeps the clock read
+        assert calls[1][0] == b  # the loop passed the boundary it slept to
+        assert calls[1][1] == pytest.approx(b - 0.005)

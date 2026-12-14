@@ -313,7 +313,7 @@ class RadarFetcher:
             nowcast_s = 0.0
             cells_s = 0.0
             try:
-                await self._fetch_all_frames()
+                await self._fetch_all_frames(boundary=next_boundary)
                 _nc_start = time.monotonic()
                 await self._run_nowcast()
                 nowcast_s = time.monotonic() - _nc_start
@@ -624,12 +624,21 @@ class RadarFetcher:
         if new_frames:
             await self._fire_cycle_complete("satellite")
 
-    async def _fetch_all_frames(self) -> None:
+    async def _fetch_all_frames(self, boundary: int | None = None) -> None:
         """Fetch frames for all enabled regions to fill the store.
 
         Timestamps are aligned to ``fetch_interval`` boundaries (e.g. every
         10 minutes on the :x0 mark) so frames land on clean clock positions
         regardless of when the server was started.
+
+        ``boundary`` is an already-computed interval boundary the caller
+        wants the newest frame aligned to.  The refresh loop passes the
+        boundary it slept toward: the sleep runs on the monotonic clock, so
+        a backward wall-clock step during that sleep would otherwise make a
+        fresh ``time.time()`` read land before the boundary, round the slot
+        down onto the frame already stored, and exit the cycle without
+        fetching.  Callers without a boundary (initial backfill, tests) keep
+        the clock-derived behaviour.
 
         IEM's live endpoint serves the last 12 five-minute composites
         (indices 0–11, covering 0–55 min ago).  At 10-min spacing, frames
@@ -647,7 +656,15 @@ class RadarFetcher:
         try:
             interval = settings.fetch_interval
             interval_min = interval // 60
-            now_rounded = int(time.time() // interval) * interval
+            # The refresh loop passes the boundary it slept toward, so a
+            # backward wall-clock step during the sleep cannot round this
+            # read down into the already-stored slot.  Callers without a
+            # boundary (initial backfill, tests) keep the clock-derived
+            # behaviour.
+            now_rounded = (
+                boundary if boundary is not None
+                else int(time.time() // interval) * interval
+            )
 
             # Skip timestamps that already have all enabled regions.
             # Incomplete frames (e.g. a region fetch failed transiently) are
