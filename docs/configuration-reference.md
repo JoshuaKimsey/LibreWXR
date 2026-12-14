@@ -1647,6 +1647,15 @@ Fetches global weather alerts from severeweather.wmo.int. The geocode tables use
 | **Default** | `true` |
 | **Type** | boolean |
 
+### `LIBREWXR_ALERTS_FILTER_ENABLED`
+
+Ingest-time alert-type filter. Drops test messages and law-enforcement / missing-person alerts (AMBER, Silver, criminal activity) from both ingest paths — the WMO CAP feeds and the NWS API — while keeping weather and all-hazard emergency alerts (earthquake, hazmat, evacuation, civil emergency, 911 outages, ...). Alerts with a missing or unrecognised category are kept, so a malformed feed never loses its alerts. Set to `false` to ingest every alert.
+
+| | |
+|---|---|
+| **Default** | `true` |
+| **Type** | boolean |
+
 ### `LIBREWXR_ALERTS_FETCH_INTERVAL`
 
 How often (in seconds) to refresh alerts. Matches the upstream update cadence at 300 s; setting to 600 s halves the request volume.

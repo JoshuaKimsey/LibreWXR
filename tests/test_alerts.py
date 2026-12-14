@@ -15,6 +15,7 @@ from shapely.errors import GEOSException
 from shapely.geometry import MultiPolygon, Point, Polygon, box, shape
 
 from librewxr.api import routes
+from librewxr.config import settings
 from librewxr.data.alert_geocodes import (
     GeocodeProvider,
     _DWD_WFS_URL,
@@ -831,6 +832,158 @@ class TestCAPParsing:
         assert coords[0] == coords[-1]
 
 
+# ---------------------------------------------------------------------------
+# Ingest-time alert-type filter: tests, AMBER / missing-person / security alerts
+# ---------------------------------------------------------------------------
+
+def _cap_xml_policy(
+    category=None,
+    event_code=None,
+    status=None,
+    event="Severe Thunderstorm Warning",
+):
+    """CAP 1.2 document with optional alert-level status and info type fields.
+
+    Shaped like ``_cap_xml_with_polygon``: same polygon, future expiry,
+    ``urgency`` Immediate, one en-US info with headline + description.
+    """
+    status_xml = f"<status>{status}</status>" if status else ""
+    category_xml = f"<category>{category}</category>" if category else ""
+    event_code_xml = ""
+    if event_code:
+        event_code_xml = (
+            "<eventCode>"
+            "<valueName>profile:CAP-CP:Event:1.0</valueName>"
+            f"<value>{event_code}</value>"
+            "</eventCode>"
+        )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+    <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+      {status_xml}
+      <info>
+        <language>en-US</language>
+        {category_xml}
+        <event>{event}</event>
+        {event_code_xml}
+        <headline>{event} issued</headline>
+        <description>Severe thunderstorms expected</description>
+        <urgency>Immediate</urgency>
+        <severity>Severe</severity>
+        <effective>2026-05-07T00:15:00-05:00</effective>
+        <expires>2099-05-07T06:00:00-05:00</expires>
+        <area>
+          <areaDesc>Test Area</areaDesc>
+          <polygon>32.5,-85.2 32.6,-85.1 32.5,-85.0 32.4,-85.1 32.5,-85.2</polygon>
+        </area>
+      </info>
+    </alert>"""
+
+
+@pytest.mark.alerts
+class TestAlertTypeFilterCap:
+    """The CAP path drops test and law-enforcement / missing-person alerts."""
+
+    @staticmethod
+    def _extract(xml):
+        return _extract_polygons_from_cap(
+            xml, "ca-msc-xx", "https://example.com/cap.xml", []
+        )
+
+    def test_amber_alert_dropped(self):
+        """Mirrors the real Ontario AMBER alert: category Other, code amber."""
+        entries = self._extract(
+            _cap_xml_policy(category="Other", event_code="amber", event="AMBER Alert")
+        )
+        assert entries == []
+
+    def test_security_civil_emergency_kept(self):
+        entries = self._extract(
+            _cap_xml_policy(category="Security", event_code="civilEmerg")
+        )
+        assert len(entries) == 1
+
+    def test_rescue_silver_alert_dropped(self):
+        entries = self._extract(
+            _cap_xml_policy(category="Rescue", event_code="silver")
+        )
+        assert entries == []
+
+    def test_security_without_event_code_dropped(self):
+        assert self._extract(_cap_xml_policy(category="Security")) == []
+
+    def test_met_category_kept(self):
+        assert len(self._extract(_cap_xml_policy(category="Met"))) == 1
+
+    def test_geo_category_kept(self):
+        entries = self._extract(_cap_xml_policy(category="Geo", event_code="earthquake"))
+        assert len(entries) == 1
+
+    def test_infra_category_kept(self):
+        entries = self._extract(
+            _cap_xml_policy(category="Infra", event_code="911Service")
+        )
+        assert len(entries) == 1
+
+    def test_missing_category_fails_open(self):
+        assert len(self._extract(_cap_xml_policy())) == 1
+
+    def test_unknown_category_fails_open(self):
+        assert len(self._extract(_cap_xml_policy(category="Aviso"))) == 1
+
+    def test_test_status_dropped(self):
+        assert self._extract(_cap_xml_policy(category="Met", status="Test")) == []
+
+    def test_only_wanted_info_kept(self):
+        def info(category, event_code, event):
+            code_xml = ""
+            if event_code:
+                code_xml = (
+                    "<eventCode>"
+                    "<valueName>profile:CAP-CP:Event:1.0</valueName>"
+                    f"<value>{event_code}</value>"
+                    "</eventCode>"
+                )
+            return (
+                "<info>"
+                "<language>en-US</language>"
+                f"<category>{category}</category>"
+                f"<event>{event}</event>"
+                f"{code_xml}"
+                f"<headline>{event} issued</headline>"
+                "<description>Severe thunderstorms expected</description>"
+                "<urgency>Immediate</urgency>"
+                "<severity>Severe</severity>"
+                "<effective>2026-05-07T00:15:00-05:00</effective>"
+                "<expires>2099-05-07T06:00:00-05:00</expires>"
+                "<area>"
+                "<areaDesc>Test Area</areaDesc>"
+                "<polygon>32.5,-85.2 32.6,-85.1 32.5,-85.0 32.4,-85.1 "
+                "32.5,-85.2</polygon>"
+                "</area>"
+                "</info>"
+            )
+
+        xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">'
+            + info("Other", "amber", "AMBER Alert")
+            + info("Met", None, "Severe Thunderstorm Warning")
+            + "</alert>"
+        )
+
+        entries = self._extract(xml)
+
+        assert len(entries) == 1
+        assert entries[0].event == "Severe Thunderstorm Warning issued"
+
+    def test_filter_disabled_keeps_amber(self, monkeypatch):
+        monkeypatch.setattr(settings, "alerts_filter_enabled", False)
+        entries = self._extract(
+            _cap_xml_policy(category="Other", event_code="amber", event="AMBER Alert")
+        )
+        assert len(entries) == 1
+
+
 @pytest.mark.alerts
 class TestAlertsStore:
     def test_replace_all(self):
@@ -1374,6 +1527,85 @@ class TestFetchOnceDegradedPath:
         # Declared capAlertFeed wins; the legacy synthesized URL is not probed.
         assert _CAP_FEED_URL in client.calls
         assert _LEGACY_FEED_URL not in client.calls
+
+
+# ---------------------------------------------------------------------------
+# Ingest-time alert-type filter: NWS API path
+# ---------------------------------------------------------------------------
+
+def _nws_policy_feature(
+    category=None,
+    event_code=None,
+    status="Actual",
+    alert_id="urn:oid:policy",
+):
+    """Inline-geometry NWS feature carrying a category and/or eventCode map."""
+    feature = _nws_poly_feature(alert_id)
+    props = feature["properties"]
+    props["status"] = status
+    if category is not None:
+        props["category"] = category
+    if event_code is not None:
+        props["eventCode"] = event_code
+    return feature
+
+
+@pytest.mark.alerts
+class TestAlertTypeFilterNws:
+    """The NWS API path applies the same alert-type policy as the CAP path."""
+
+    def _fetcher(self, store, client, tmp_path):
+        fetcher = WMOAlertsFetcher(store=store, cache_dir=str(tmp_path))
+
+        async def _get_client():
+            return client
+
+        fetcher._get_client = _get_client  # type: ignore[method-assign]
+        return fetcher
+
+    def _client(self, feature):
+        return _FakeNwsClient({
+            _WMO_SOURCES_URL: _FakeNwsResponse(200, {"sources": []}),
+            _WMO_ALL_URL: _FakeNwsResponse(200, {"items": []}),
+            _NWS_ACTIVE_URL: _FakeNwsResponse(200, {"features": [feature]}),
+        })
+
+    async def test_security_child_abduction_dropped(self, tmp_path):
+        store = AlertsStore()
+        fetcher = self._fetcher(
+            store,
+            self._client(_nws_policy_feature("Security", {"SAME": ["CAE"]})),
+            tmp_path,
+        )
+
+        await fetcher._fetch_once()
+
+        assert store.alerts == []
+
+    async def test_security_civil_emergency_kept(self, tmp_path):
+        store = AlertsStore()
+        fetcher = self._fetcher(
+            store,
+            self._client(_nws_policy_feature("Security", {"SAME": ["CEM"]})),
+            tmp_path,
+        )
+
+        await fetcher._fetch_once()
+
+        assert len(store.alerts) == 1
+        assert store.alerts[0].source_id == "nws-api"
+
+    async def test_test_status_dropped(self, tmp_path):
+        store = AlertsStore()
+        fetcher = self._fetcher(
+            store,
+            self._client(_nws_policy_feature("Met", status="Test")),
+            tmp_path,
+        )
+
+        await fetcher._fetch_once()
+
+        assert store.alerts == []
 
 
 # ---------------------------------------------------------------------------

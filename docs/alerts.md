@@ -83,6 +83,37 @@ A sources.json or wmo_all.json outage does not freeze the US slice: the
 last-known non-NWS alerts are kept and refreshed NWS alerts are merged
 in, with the store flagged degraded.
 
+### Alert-type filter
+
+Not every CAP alert is weather. Canada's Alert Ready feed mixes AMBER,
+Silver and criminal-activity alerts into the same national feed as storm
+warnings (GitHub issue #67), and test messages ride along with real
+alerts, so ingest applies a type filter
+(`LIBREWXR_ALERTS_FILTER_ENABLED`, on by default). The rules, in order:
+
+1. Test messages -- an alert-level `<status>Test</status>` on the CAP
+   path, or a `status` / `messageType` of `Test` from the NWS API -- are
+   dropped.
+2. Alerts in an always-kept category are kept: `Met`, `Geo`,
+   `Env`/`Environment`, `Health`, `Fire`, `CBRNE`, `Safety`, `Transport`
+   and `Infra`. That covers weather plus the all-hazard emergency classes
+   (earthquake, hazmat, evacuation, civil emergency, 911 outages, ...).
+3. Inside the gated categories (`Security`, `Rescue`, `Other`) only known
+   important event codes are kept: Canada's CAP-CP `civil`, `civilEmerg`,
+   `terrorism` and `dangerPerson`, plus US SAME `CEM`, `CDW`, `LAE`, `EVI`
+   and `SPW`. Matching is case-insensitive and ignores the `valueName`, so
+   AMBER / Silver / missing-person / criminal-activity alerts are dropped
+   whatever category an issuer picked.
+4. A missing or unrecognised category is kept, so a malformed or
+   non-standard feed never loses its alerts.
+5. Every drop is logged -- test messages at `DEBUG`, filtered alerts at
+   `INFO` with their category and event codes.
+
+The filter runs at ingest on both the WMO CAP path and the direct NWS API
+path, so a dropped alert never reaches the store, `/v2/alerts`, the
+WebSocket `alerts` topic or MCP `get_active_alerts`. Setting
+`LIBREWXR_ALERTS_FILTER_ENABLED=false` ingests every alert again.
+
 ## Artifact handoff
 
 Alerts no longer ride `state.json`. The pipeline writes a standalone
@@ -219,6 +250,7 @@ with a multi-part geometry, not a hundred.
 | Variable | Default | Description |
 |---|---|---|
 | `LIBREWXR_ALERTS_ENABLED` | `true` | Master switch for the alert ingest, `/v2/alerts` and the MCP `get_active_alerts` tool. |
+| `LIBREWXR_ALERTS_FILTER_ENABLED` | `true` | Ingest-time alert-type filter: drops test messages and law-enforcement / missing-person alerts; `false` = ingest every alert. |
 | `LIBREWXR_ALERTS_FETCH_INTERVAL` | `300` | Clock-aligned ingest cadence, in seconds. |
 | `LIBREWXR_ALERTS_CONCURRENCY` | `5` | Max concurrent HTTP connections for the feed and CAP fetches. |
 | `LIBREWXR_ALERTS_CACHE_DIR` | *(empty)* | Cache directory for the geocode tables and the NWS zone cache. Empty = system temp. |

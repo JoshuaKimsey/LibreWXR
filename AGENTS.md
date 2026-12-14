@@ -254,6 +254,7 @@ All config via `LIBREWXR_*` env vars or `.env` file. Settings defined in `src/li
 
 **Alerts:**
 - `LIBREWXR_ALERTS_ENABLED`: WMO CAP weather alerts toggle
+- `LIBREWXR_ALERTS_FILTER_ENABLED`: ingest-time alert-type filter (default true; drops test messages and law-enforcement / missing-person alerts, keeps weather + all-hazard alerts; off = ingest every alert)
 - `LIBREWXR_ALERTS_FETCH_INTERVAL`: default 300s
 - `LIBREWXR_ALERTS_CACHE_DIR`: local WMO CAP cache dir (default empty = system temp)
 - `LIBREWXR_ALERTS_CONCURRENCY`: parallel alert fetches (default 5)

@@ -628,6 +628,9 @@ class Settings(BaseSettings):
     alerts_fetch_interval: int = 300  # 5 minutes, aligned to clock boundaries
     alerts_cache_dir: str = ""  # Cache dir for geocode tables + NWS zones; empty = system temp
     alerts_concurrency: int = 5  # Max concurrent WMO HTTP connections
+    # Master switch for the ingest-time alert-type filter: drops test messages
+    # and law-enforcement / missing-person alerts.  Off = ingest every alert.
+    alerts_filter_enabled: bool = True
 
     # Tile request tracking — observational only; surfaces hot tiles in /health
     # for diagnostic use.  Originally instrumentation for a planned adaptive
