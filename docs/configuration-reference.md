@@ -161,6 +161,15 @@ Seconds between radar data fetches. Frame timestamps are always aligned to clock
 
 The default of 600 seconds (10 minutes) matches Rain Viewer's cadence. IEM publishes US composites every 5 minutes; MRMS publishes every 2 minutes. Setting the interval below 300 seconds is not recommended as most sources don't update faster than that.
 
+Cadence note: frames are stored on `LIBREWXR_FETCH_INTERVAL` slots, but regions scan
+upstream at their own pace - RRQPE, Taiwan CWA, MET Malaysia and PAGASA publish
+600-second scans, so any interval below 600 (e.g. 300) deterministically repeats the
+same scan across consecutive stored frames and the animation freezes between scans.
+Other sources repeat a scan whenever a slot's file is missing and the source's
+nearest/at-or-before fallback re-serves the previous one. The default 600 keeps every
+enabled region stepping one scan per frame. A server-side fix (interpolating slots
+that would repeat a scan) is planned for 1.2.0 - see `ROADMAP.md` and issue #69.
+
 | | |
 |---|---|
 | **Default** | `600` |

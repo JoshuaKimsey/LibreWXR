@@ -217,6 +217,28 @@ Tracked in issue #54.
 - [ ] First-class support for community palettes: external-palette documentation and preview
   generation for user-supplied CSVs.
 
+### Scan-aligned frame interpolation
+
+Tracked in issue #69.
+
+- [x] Interim: document the fetch-interval vs scan-cadence contract in
+  `docs/configuration-reference.md` - a `LIBREWXR_FETCH_INTERVAL` below a region's
+  upstream scan cadence deterministically repeats the same scan across consecutive
+  frames, and missed-scan fallbacks repeat one; both render as freeze-then-jump
+  animation.
+- [ ] Fill a slot that would otherwise repeat a scan with optical-flow interpolation
+  between the region's surrounding scans - the nowcast extrapolation machinery applied
+  between two past scans - so every listed frame changes and animations never freeze
+  between scans. Client-invisible by design: no new endpoints, no scan-time metadata
+  in the API, no client changes.
+
+Note: the reporting fork (Mapeak, commit 9d7896f) solves this with client-visible
+per-region scan metadata, per-tile two-scan rendering and a `/v2/radar/latest`
+endpoint; that design is deliberately not adopted here - the RainViewer compatibility
+contract keeps clients dumb (frame time is generation time, per RainViewer's own
+docs), and repeated scans are a backend content problem for the backend to fix.
+Planned for 1.2.0, after the 1.1.0 alerts-artifact line.
+
 ### Your ideas here
 
 - [ ] Placeholder: community feedback items TBD.
