@@ -222,9 +222,19 @@ Operational notes:
 
 ## CAP entry semantics
 
-Each CAP document yields one alert entry per `<info>` block. Only the
-first language encountered is kept -- infos in any other language are
-skipped -- and `urgency=past` infos are dropped. Within an `<info>`:
+Each CAP document yields one alert entry per surviving `<info>` block.
+Every language block is kept: each entry is tagged with its `<language>`
+value (lowercased, underscores normalized to hyphens, `"unknown"` when
+absent), and NWS entries are tagged `en-us`. The response builder selects
+one language per alert at serve time -- requested `lang` (exact match,
+then primary-subtag match), else English, else the alert's first block;
+requests without `lang` get the first block's language. `urgency=past`
+infos are dropped. Because every surviving block is kept, a document whose
+first `<info>` was `urgency=past` or filtered out in one language no
+longer suppresses a live alert published in another language -- that
+alert now survives. Undeclared-language entries (`"unknown"`) are never
+selected by an explicit `lang` request -- they surface only through the
+English / first-block fallback chain. Within an `<info>`:
 
 - Every area contributes geometry: `<polygon>` areas directly, geocode
   areas through the tables above. Geocode resolution runs even when the
@@ -267,12 +277,13 @@ the full per-variable descriptions.
 GET /v2/alerts
 GET /v2/alerts?lat={lat}&lon={lon}
 GET /v2/alerts?bbox=west,south,east,north
+GET /v2/alerts?lang={lang}
 ```
 
 Returns a GeoJSON `FeatureCollection` of `Polygon` or `MultiPolygon`
 features (merged alerts carry a `MultiPolygon`; the coordinate nesting
 differs accordingly). Each feature's properties are `title`, `severity`,
-`time`, `expires`, `description`, `regions` and `uri`.
+`time`, `expires`, `description`, `regions`, `uri` and `language`.
 
 | Query parameter | Description |
 |---|---|
@@ -280,6 +291,7 @@ differs accordingly). Each feature's properties are `title`, `severity`,
 | `lat` + `lon` | Alerts whose geometry contains the point (both required together) |
 | `bbox` | `west,south,east,north` rectangle; returns alerts whose geometry intersects it |
 | `simplify` | Geometry simplification tolerance in metres (default 1000, `0` disables) |
+| `lang` | Preferred alert language (exact match, then primary-subtag match, e.g. `fr` or `fr-CA`); falls back to English then the alert's first language |
 
 Filtering runs against the full-resolution geometry, features are grouped
 per alert `uri` and unioned before encoding, and `regions` is a list
@@ -303,10 +315,12 @@ The same alerts are available to AI agents through the MCP
 stdio `python -m librewxr.mcp`):
 
 ```
-get_active_alerts(lat, lon, radius_km=25, severity=None)
+get_active_alerts(lat, lon, radius_km=25, severity=None, lang=None)
 ```
 
-It filters by radius around a point with an optional CAP severity, and
+It filters by radius around a point with an optional CAP severity and
+language (`lang` picks the per-alert response language with the same
+exact -> primary-subtag -> English -> first-block fallback as `/v2/alerts`), and
 returns an empty `FeatureCollection` (never raises) when alerts are
 disabled or nothing matches. The candidate set comes from the artifact's
 conservative bounding-box prefilter (padded, with a full scan whenever

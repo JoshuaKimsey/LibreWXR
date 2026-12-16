@@ -67,12 +67,14 @@ def _register_tools(mcp: FastMCP) -> None:
         lon: float,
         radius_km: float = 25.0,
         severity: str | None = None,
+        lang: str | None = None,
     ) -> dict:
         """Get active weather alerts within a radius of a geographic point.
 
         Returns a GeoJSON FeatureCollection of alerts from the merged
         WMO + NWS store; US zone-based alerts (e.g. Tornado Watches) are
-        resolved to zone polygons at ingest.  Filter by severity.  Returns
+        resolved to zone polygons at ingest.  Filter by severity and pick
+        the response language.  Returns
         an empty FeatureCollection when alerts are disabled or no alerts
         match; never raises.
 
@@ -82,6 +84,9 @@ def _register_tools(mcp: FastMCP) -> None:
             radius_km: Search radius in kilometres (default 25.0).
             severity: Optional severity filter -- one of
                 ``"Extreme"``, ``"Severe"``, ``"Moderate"``, ``"Minor"``.
+            lang: Preferred alert language (primary-subtag matching, e.g.
+                ``"fr"`` or ``"fr-CA"``); falls back to English then the
+                alert's first language.
         """
         result: AlertsResponse = await tools.get_active_alerts(
             routes.alerts_store,
@@ -90,6 +95,7 @@ def _register_tools(mcp: FastMCP) -> None:
             lon,
             radius_km,
             severity,
+            lang,
         )
         return result.model_dump()
 

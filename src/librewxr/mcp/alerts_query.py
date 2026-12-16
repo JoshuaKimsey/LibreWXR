@@ -22,7 +22,11 @@ from shapely.geometry import Point, Polygon, MultiPolygon, mapping
 
 from librewxr.api.models import AlertsResponse, GeoJSONFeature, AlertProperties
 from librewxr.api.routes import _alert_not_expired, _parse_cap_time
-from librewxr.data.alerts_store import ensure_valid_polygon
+from librewxr.data.alerts_response import (
+    normalize_lang_query,
+    select_language_entries,
+)
+from librewxr.data.alerts_store import AlertEntry, ensure_valid_polygon
 
 
 def _reproject_to_km_plane(
@@ -57,6 +61,7 @@ async def alerts_within_radius(
     lon: float,
     radius_km: float = 25.0,
     severity: str | None = None,
+    lang: str | None = None,
 ) -> AlertsResponse:
     """Filter alerts by radius from (lat, lon) and optional severity.
 
@@ -74,6 +79,9 @@ async def alerts_within_radius(
         Search radius in kilometres (default 25.0).
     severity : str | None, optional
         If set, only include alerts with this exact severity string.
+    lang : str | None, optional
+        Preferred alert language; falls back per alert to English then the
+        alert's first language (default None = first language).
 
     Returns
     -------
@@ -91,15 +99,16 @@ async def alerts_within_radius(
     alerts = alerts_store.alerts_near_candidates(lat, lon, radius_km)
     now_utc = int(time.time())
 
-    features: list[GeoJSONFeature] = []
-    seen_uris: set[str] = set()
-
     # Precompute constants for the equirectangular km-plane reprojection.
     cos_lat = math.cos(math.radians(lat))
     deg_to_km_lat = 111.0
     deg_to_km_lon = 111.0 * cos_lat
     query_point = Point(lon, lat)
     circle = Point(0.0, 0.0).buffer(radius_km)
+
+    # Group in-range entries per uri in store order; each uri yields one
+    # feature (no union here, unlike the whole-collection builder).
+    by_uri: dict[str, list[AlertEntry]] = {}
 
     for alert in alerts:
         # Expiry filter
@@ -138,11 +147,21 @@ async def alerts_within_radius(
         if not within_radius:
             continue
 
-        # Dedup by URI (mirrors routes.py:694-701)
-        uri = alert.url
-        if uri in seen_uris:
+        by_uri.setdefault(alert.url, []).append(alert)
+
+    features: list[GeoJSONFeature] = []
+    for uri, entries in by_uri.items():
+        chosen = select_language_entries(entries, normalize_lang_query(lang))
+        if not chosen:
+            chosen = entries
+        alert = chosen[0]
+        polygon = (
+            ensure_valid_polygon(alert.polygon)
+            if alert.polygon is not None
+            else None
+        )
+        if polygon is None:
             continue
-        seen_uris.add(uri)
 
         # Build GeoJSONFeature mirroring the field mapping at routes.py:704-718
         features.append(
@@ -156,6 +175,7 @@ async def alerts_within_radius(
                     description=alert.description,
                     regions=[alert.area_desc] if alert.area_desc else [],
                     uri=uri,
+                    language=alert.language,
                 ),
                 geometry=mapping(polygon),
             )

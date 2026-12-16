@@ -124,7 +124,7 @@ Returns a list of future nowcast frames (precipitation forecast) for a single ge
 - Returns an empty list `[]` when nowcasting is disabled by configuration (`LIBREWXR_NOWCAST_ENABLED=false`).
 - Never raises on invalid input — out-of-bounds coordinates return empty results.
 
-### `get_active_alerts(lat, lon, radius_km=25, severity=None)`
+### `get_active_alerts(lat, lon, radius_km=25, severity=None, lang=None)`
 
 Returns weather alerts (WMO CAP format) active within a given radius of a point.
 
@@ -136,23 +136,20 @@ Returns weather alerts (WMO CAP format) active within a given radius of a point.
 | `lon` | float | (required) | Longitude of the centre point (degrees) |
 | `radius_km` | float | `25` | Search radius in kilometres |
 | `severity` | string | `None` | Optional filter. One of: `"Extreme"`, `"Severe"`, `"Moderate"`, `"Minor"`. When unset, all severities are returned. |
+| `lang` | string | `None` | Preferred alert language (exact match, then primary-subtag match, e.g. `"fr"` or `"fr-CA"`); falls back per alert to English, then the alert's first language. When unset, the alert's first language is used. |
 
 **Returns:** A GeoJSON FeatureCollection (`dict` with `"type": "FeatureCollection"` and a `"features"` list). Each feature is a GeoJSON Feature with:
 
 | Property | Type | Description |
 |---|---|---|
-| `id` | string | CAP alert identifier (unique per source) |
-| `event` | string | Event description (e.g. "Tornado Warning") |
-| `headline` | string | Short headline |
-| `description` | string | Full alert text |
+| `title` | string | Event title (headline when present, otherwise event) |
 | `severity` | string | One of `Extreme`, `Severe`, `Moderate`, `Minor`, `Unknown` |
-| `urgency` | string | One of `Immediate`, `Expected`, `Future`, `Past`, `Unknown` |
-| `certainty` | string | One of `Observed`, `Likely`, `Possible`, `Unlikely`, `Unknown` |
-| `onset` | string | ISO 8601 start time |
-| `expires` | string | ISO 8601 expiry time |
-| `polygon` | list[list[float]] \| dict | `None`, or the alert geometry — a `Polygon`'s list of `[lon, lat]` rings, or a GeoJSON `MultiPolygon` whose coordinates nest one level deeper for merged alerts |
-| `regions` | list[string] | Affected area names; for a merged alert this is a single semicolon-joined `areaDesc` string |
-| `sender_name` | string | Human-readable name of the issuing agency |
+| `time` | integer \| null | Effective start time as a Unix epoch |
+| `expires` | integer \| null | Expiry time as a Unix epoch |
+| `description` | string | Full alert text |
+| `regions` | list[string] | Affected area names |
+| `uri` | string | Link to the full alert text |
+| `language` | string | Language actually chosen for this alert (e.g. `en-us`, `fr-fr`) |
 
 **Behaviour:**
 

@@ -15,6 +15,8 @@ from shapely.geometry import MultiPolygon, Point, Polygon, box
 from librewxr.data.alerts_artifact import (
     ARTIFACT_NAME,
     AlertsArtifactStore,
+    _compress,
+    _decode_entry,
     write_alerts_artifacts,
 )
 from librewxr.data.alerts_response import build_alerts_response
@@ -36,6 +38,7 @@ def make_entry(
     effective: str = "2026-05-07T00:00:00+00:00",
     expires: str = "2099-05-07T06:00:00+00:00",
     area_desc: str = "Test area",
+    language: str = "unknown",
 ) -> AlertEntry:
     return AlertEntry(
         source_id=source_id,
@@ -47,6 +50,7 @@ def make_entry(
         area_desc=area_desc,
         url=url if url is not None else f"https://example.test/{source_id}",
         polygon=polygon,
+        language=language,
     )
 
 
@@ -99,6 +103,7 @@ def assert_entry_equal(actual: AlertEntry, expected: AlertEntry) -> None:
     assert actual.expires == expected.expires
     assert actual.area_desc == expected.area_desc
     assert actual.url == expected.url
+    assert actual.language == expected.language
     if expected.polygon is None:
         assert actual.polygon is None
     else:
@@ -410,3 +415,29 @@ def test_entry_to_dict_matches_getstate():
     plain.replace_all([make_entry("parity-2", polygon=None)])
     assert plain.__getstate__()["alerts"][0]["polygon"] is None
     assert entry_to_dict(plain.alerts[0])["polygon"] is None
+
+
+# ---------------------------------------------------------------------------
+# 10. Language round-trip and legacy payloads
+# ---------------------------------------------------------------------------
+
+def test_language_round_trip(tmp_path: Path):
+    entry = make_entry("lang-1", polygon=square(-74.5, 40.5), language="fr-fr")
+    store = AlertsStore()
+    store.replace_all([entry])
+    assert write_alerts_artifacts(store, tmp_path) is True
+
+    artifact = AlertsArtifactStore(tmp_path)
+    assert artifact.maybe_reload() is True
+    loaded = artifact.alerts()
+    assert len(loaded) == 1
+    assert loaded[0].language == "fr-fr"
+
+
+def test_decode_legacy_payload_without_language():
+    entry = make_entry("legacy-1", polygon=None, language="fr-fr")
+    payload = entry_to_dict(entry)
+    payload.pop("language")
+    decoded = _decode_entry(_compress(json.dumps(payload).encode("utf-8")))
+    assert decoded is not None
+    assert decoded.language == "unknown"

@@ -13,6 +13,7 @@ class AlertProperties(BaseModel):
     description: str
     regions: list[str]
     uri: str
+    language: str = "unknown"
 
 
 class GeoJSONFeature(BaseModel):

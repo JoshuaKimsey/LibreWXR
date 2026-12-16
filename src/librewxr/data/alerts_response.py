@@ -33,8 +33,44 @@ def _alert_not_expired(alert, now_utc: int) -> bool:
     return expires is None or expires > now_utc
 
 
+def normalize_lang_query(value: str | None) -> str | None:
+    """None/empty/whitespace -> None; else strip, lowercase, underscores -> hyphens."""
+    if value is None:
+        return None
+    normalized = value.strip().lower().replace("_", "-")
+    return normalized or None
+
+
+def select_language_entries(
+    entries: list[AlertEntry], lang: str | None,
+) -> list[AlertEntry]:
+    """Pick the language subset of a same-url alert group, preserving order."""
+    if not entries:
+        return entries
+    if lang is None:
+        return [e for e in entries if e.language == entries[0].language]
+    # 1. exact match (never the undeclared-language sentinel)
+    if lang != "unknown":
+        exact = [e for e in entries if e.language == lang]
+        if exact:
+            return exact
+    # 2. primary-subtag match (never the undeclared-language sentinel)
+    primary = lang.split("-")[0]
+    if primary != "unknown":
+        subtag = [e for e in entries if e.language.split("-")[0] == primary]
+        if subtag:
+            return subtag
+    # 3. English fallback
+    english = [e for e in entries if e.language.split("-")[0] == "en"]
+    if english:
+        return english
+    # 4. first block's language
+    return [e for e in entries if e.language == entries[0].language]
+
+
 def build_alerts_response(
     alerts: list[AlertEntry], *, simplify: float = 1000.0,
+    lang: str | None = None,
 ) -> AlertsResponse:
     """Build the alerts GeoJSON payload from an (already geo-filtered) list.
 
@@ -65,7 +101,10 @@ def build_alerts_response(
         by_uri.setdefault(alert.url, []).append(alert)
 
     for group in by_uri.values():
-        first = group[0]
+        chosen = select_language_entries(group, normalize_lang_query(lang))
+        if not chosen:
+            chosen = group
+        first = chosen[0]
         # Repair at the request boundary: an invalid polygon reaching the
         # union raises GEOSException (TopologyException) and 500s the whole
         # endpoint. The store enforces validity at insert/snapshot load;
@@ -73,7 +112,7 @@ def build_alerts_response(
         polygons = [
             p for p in (
                 ensure_valid_polygon(a.polygon)
-                for a in group
+                for a in chosen
                 if a.polygon is not None
             )
             if p is not None
@@ -91,7 +130,7 @@ def build_alerts_response(
                     pass  # ship unsimplified rather than fail the request
 
         regions: list[str] = []
-        for a in group:
+        for a in chosen:
             if a.area_desc and a.area_desc not in regions:
                 regions.append(a.area_desc)
 
@@ -106,6 +145,7 @@ def build_alerts_response(
                     description=first.description,
                     regions=regions,
                     uri=first.url,
+                    language=first.language,
                 ),
                 geometry=mapping(geom) if geom is not None else None,
             )

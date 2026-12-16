@@ -1957,6 +1957,7 @@ from librewxr.data.alerts_response import (
     _alert_not_expired,
     _parse_cap_time,
     build_alerts_response,
+    normalize_lang_query,
 )
 
 
@@ -1966,6 +1967,7 @@ async def get_alerts(
     lon: float | None = Query(None, ge=-180, le=180, description="Longitude for point lookup"),
     bbox: str | None = Query(None, description="Bounding box: west,south,east,north"),
     simplify: float = Query(1000.0, ge=0, description="Polygon simplification tolerance in meters (0=off)"),
+    lang: str | None = Query(None, description="Preferred alert language (primary-subtag matching, e.g. 'fr' or 'fr-CA'); falls back to English then the alert's first language"),
 ):
     """Weather alerts as GeoJSON FeatureCollection.
 
@@ -1978,13 +1980,15 @@ async def get_alerts(
     if not alerts_enabled or alerts_store is None:
         raise HTTPException(status_code=503, detail="Alerts not available")
 
+    norm_lang = normalize_lang_query(lang)
+
     # Fast path: the artifact packages the serialized whole-collection body
     # for the default simplify, so the common no-params request never re-runs
     # the shapely union / simplify pass.  A cold artifact returns b"" -- fall
     # through to the scan path so it still serves an empty FeatureCollection
     # exactly like a live-but-empty store.
     if lat is None or lon is None:
-        if bbox is None and simplify == 1000.0:
+        if bbox is None and simplify == 1000.0 and norm_lang is None:
             packaged = await asyncio.to_thread(alerts_store.response_bytes)
             if packaged:
                 # Returning a Response bypasses response_model serialization
@@ -2012,7 +2016,9 @@ async def get_alerts(
         alerts = await asyncio.to_thread(alerts_store.alerts)
 
     # The union / simplify pass is the expensive part; keep it off the loop.
-    return await asyncio.to_thread(build_alerts_response, alerts, simplify=simplify)
+    return await asyncio.to_thread(
+        build_alerts_response, alerts, simplify=simplify, lang=norm_lang
+    )
 
 
 # ---------------------------------------------------------------------------

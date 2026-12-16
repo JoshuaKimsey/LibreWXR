@@ -43,8 +43,17 @@ from librewxr.data.alerts_artifact import (
     AlertsArtifactStore,
     write_alerts_artifacts,
 )
-from librewxr.data.alerts_response import build_alerts_response
-from librewxr.data.alerts_store import AlertEntry, AlertsStore, ensure_valid_polygon
+from librewxr.data.alerts_response import (
+    build_alerts_response,
+    normalize_lang_query,
+    select_language_entries,
+)
+from librewxr.data.alerts_store import (
+    AlertEntry,
+    AlertsStore,
+    ensure_valid_polygon,
+    entry_to_dict,
+)
 from librewxr.data.store import FrameStore
 from librewxr.tiles.cache import TileCache
 
@@ -310,6 +319,7 @@ class TestAlertsEndpoint:
             assert "description" in props
             assert "regions" in props
             assert "uri" in props
+            assert "language" in props
 
     async def test_health_includes_alerts(self, client, alerts_store):
         resp = await client.get("/health")
@@ -388,6 +398,60 @@ class TestAlertsArtifactEndpoint:
         monkeypatch.setattr(routes, "alerts_store", None)
         resp = await client.get("/v2/alerts")
         assert resp.status_code == 503
+
+    async def test_lang_selects_requested_language(self, tmp_path):
+        fr = AlertEntry(
+            source_id="fr-test",
+            event="Alerte fr",
+            description="Texte fr",
+            severity="Severe",
+            effective="2026-05-07T00:00:00+00:00",
+            expires="2099-05-07T06:00:00+00:00",
+            area_desc="Zone FR",
+            url="https://example.com/multi-lang",
+            polygon=box(0.0, 0.0, 1.0, 1.0),
+            language="fr-fr",
+        )
+        en = AlertEntry(
+            source_id="en-test",
+            event="EN Warning",
+            description="EN text",
+            severity="Severe",
+            effective="2026-05-07T00:00:00+00:00",
+            expires="2099-05-07T06:00:00+00:00",
+            area_desc="Zone EN",
+            url="https://example.com/multi-lang",
+            polygon=box(10.0, 10.0, 11.0, 11.0),
+            language="en-us",
+        )
+        store = _artifact_store([fr, en], tmp_path)
+
+        app = FastAPI()
+        app.include_router(routes.router)
+        routes.alerts_store = store
+        routes.alerts_enabled = True
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            # No params: packaged body (first language, fr) is served verbatim.
+            resp = await ac.get("/v2/alerts")
+            assert resp.status_code == 200
+            assert resp.content == store.response_bytes()
+            props = resp.json()["features"][0]["properties"]
+            assert props["language"] == "fr-fr"
+            assert props["title"] == "Alerte fr"
+
+            # Non-empty lang forces a rebuild and selects the requested block.
+            resp_en = await ac.get("/v2/alerts?lang=en")
+            assert resp_en.status_code == 200
+            assert resp_en.content != store.response_bytes()
+            props_en = resp_en.json()["features"][0]["properties"]
+            assert props_en["language"] == "en-us"
+            assert props_en["title"] == "EN Warning"
+            assert props_en["description"] == "EN text"
+
+            # Every response's properties include language.
+            for feature in resp.json()["features"] + resp_en.json()["features"]:
+                assert "language" in feature["properties"]
 
     async def test_cold_store_serves_empty_feature_collection(self, tmp_path):
         # No artifact on disk: the packaged body is b"", so the route falls
@@ -588,6 +652,53 @@ class TestAlertsStoreSnapshot:
         consumer.__setstate__(snapshot)
         assert consumer.alerts == []
         assert consumer.fetch_success is False
+
+    def test_round_trip_preserves_language(self):
+        producer = AlertsStore()
+        producer.replace_all([
+            AlertEntry(
+                source_id="lang-1",
+                event="Alerte",
+                description="Texte",
+                severity="Severe",
+                effective="2026-05-08T20:00:00Z",
+                expires="2099-05-08T21:00:00Z",
+                area_desc="Zone",
+                url="https://example.com/alerts/lang",
+                polygon=None,
+                language="fr-fr",
+            ),
+        ])
+        assert entry_to_dict(producer.alerts[0])["language"] == "fr-fr"
+
+        snapshot = json.loads(json.dumps(producer.__getstate__()))
+        assert snapshot["alerts"][0]["language"] == "fr-fr"
+
+        consumer = AlertsStore()
+        consumer.__setstate__(snapshot)
+        assert consumer.alerts[0].language == "fr-fr"
+
+    def test_setstate_missing_language_defaults_unknown(self):
+        snapshot = {
+            "last_updated": 123.0,
+            "fetch_success": True,
+            "alerts": [
+                {
+                    "source_id": "legacy-1",
+                    "event": "Legacy Alert",
+                    "description": "Snapshot from an older revision",
+                    "severity": "Severe",
+                    "effective": "2026-05-08T20:00:00Z",
+                    "expires": "2099-05-08T21:00:00Z",
+                    "area_desc": "Legacy Area",
+                    "url": "https://example.com/legacy",
+                    "polygon": None,
+                }
+            ],
+        }
+        store = AlertsStore()
+        store.__setstate__(json.loads(json.dumps(snapshot)))
+        assert store.alerts[0].language == "unknown"
 
 
 @pytest.mark.alerts
@@ -830,6 +941,231 @@ class TestCAPParsing:
         # First and last should be same after auto-close
         coords = list(entries[0].polygon.exterior.coords)
         assert coords[0] == coords[-1]
+
+    def test_extract_polygons_keeps_all_languages(self):
+        cap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+          <info>
+            <language>fr-FR</language>
+            <event>Alerte de tempete</event>
+            <description>Texte francais</description>
+            <urgency>Immediate</urgency>
+            <severity>Severe</severity>
+            <effective>2026-05-07T00:15:00+00:00</effective>
+            <expires>2099-05-07T06:00:00+00:00</expires>
+            <area>
+              <areaDesc>Zone FR</areaDesc>
+              <polygon>0,0 1,0 1,1 0,1 0,0</polygon>
+            </area>
+          </info>
+          <info>
+            <language>en-US</language>
+            <event>Storm warning</event>
+            <description>English text</description>
+            <urgency>Immediate</urgency>
+            <severity>Severe</severity>
+            <effective>2026-05-07T00:15:00+00:00</effective>
+            <expires>2099-05-07T06:00:00+00:00</expires>
+            <area>
+              <areaDesc>Zone EN</areaDesc>
+              <polygon>10,10 11,10 11,11 10,11 10,10</polygon>
+            </area>
+          </info>
+        </alert>"""
+        entries = _extract_polygons_from_cap(
+            cap_xml, "test-source", "https://example.com/cap", []
+        )
+        assert len(entries) == 2
+        assert [e.language for e in entries] == ["fr-fr", "en-us"]
+        assert entries[0].event == "Alerte de tempete"
+        assert entries[0].description == "Texte francais"
+        assert entries[0].area_desc == "Zone FR"
+        assert entries[1].event == "Storm warning"
+        assert entries[1].description == "English text"
+        assert entries[1].area_desc == "Zone EN"
+        assert entries[0].polygon is not None
+        assert entries[1].polygon is not None
+        assert not entries[0].polygon.equals(entries[1].polygon)
+
+    def test_extract_polygons_normalizes_underscore_language(self):
+        cap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+          <info>
+            <language>en_US</language>
+            <event>Test</event>
+            <severity>Minor</severity>
+            <area>
+              <areaDesc>Test</areaDesc>
+              <polygon>0,0 1,0 1,1 0,1 0,0</polygon>
+            </area>
+          </info>
+        </alert>"""
+        entries = _extract_polygons_from_cap(cap_xml, "test", "https://example.com", [])
+        assert len(entries) == 1
+        assert entries[0].language == "en-us"
+
+
+@pytest.mark.alerts
+class TestLanguageSelection:
+    URL = "https://example.com/multi-lang"
+
+    @staticmethod
+    def _entry(language, event, description, polygon, area_desc):
+        return AlertEntry(
+            source_id="multi-lang",
+            event=event,
+            description=description,
+            severity="Severe",
+            effective="2026-05-07T00:00:00+00:00",
+            expires="2099-05-07T06:00:00+00:00",
+            area_desc=area_desc,
+            url=TestLanguageSelection.URL,
+            polygon=polygon,
+            language=language,
+        )
+
+    @staticmethod
+    def _response(entries, lang=None):
+        return build_alerts_response(entries, simplify=0, lang=lang)
+
+    @staticmethod
+    def _box(x):
+        return Polygon([(x, 0.0), (x + 1.0, 0.0), (x + 1.0, 1.0), (x, 1.0), (x, 0.0)])
+
+    def test_normalize_lang_query(self):
+        assert normalize_lang_query(" EN_US ") == "en-us"
+        assert normalize_lang_query("fr-CA") == "fr-ca"
+        assert normalize_lang_query("") is None
+        assert normalize_lang_query("   ") is None
+        assert normalize_lang_query(None) is None
+        assert select_language_entries([], "en") == []
+
+    def test_no_lang_uses_first_language_only(self):
+        fr1 = self._box(0.0)
+        fr2 = self._box(2.0)
+        en = self._box(10.0)
+        entries = [
+            self._entry("fr-fr", "Alerte 1", "Texte 1", fr1, "Zone FR 1"),
+            self._entry("en-us", "Warning", "EN text", en, "Zone EN"),
+            self._entry("fr-fr", "Alerte 2", "Texte 2", fr2, "Zone FR 2"),
+        ]
+        resp = self._response(entries)
+        assert len(resp.features) == 1
+        props = resp.features[0].properties
+        assert props.title == "Alerte 1"
+        assert props.description == "Texte 1"
+        assert props.language == "fr-fr"
+        assert props.regions == ["Zone FR 1", "Zone FR 2"]
+        geom = shape(resp.features[0].geometry)
+        assert geom.equals(fr1.union(fr2))
+        assert not geom.intersects(en)
+
+    def test_exact_language_match(self):
+        fr = self._entry("fr-fr", "Alerte", "Texte", self._box(0.0), "Zone FR")
+        en = self._entry("en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN")
+        resp = self._response([fr, en], lang="en-us")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.description == "EN text"
+        assert props.language == "en-us"
+        assert props.regions == ["Zone EN"]
+        geom = shape(resp.features[0].geometry)
+        assert geom.equals(en.polygon)
+        assert not geom.intersects(fr.polygon)
+
+    def test_primary_subtag_match(self):
+        fr = self._entry("fr-fr", "Alerte", "Texte", self._box(0.0), "Zone FR")
+        en = self._entry("en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN")
+        resp = self._response([fr, en], lang="en")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.language == "en-us"
+
+    def test_english_fallback_hit(self):
+        fr = self._entry("fr-fr", "Alerte", "Texte", self._box(0.0), "Zone FR")
+        en = self._entry("en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN")
+        resp = self._response([fr, en], lang="es")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.language == "en-us"
+        geom = shape(resp.features[0].geometry)
+        assert geom.equals(en.polygon)
+        assert not geom.intersects(fr.polygon)
+
+    def test_english_fallback_absent_falls_back_to_first_block(self):
+        fr = self._entry("fr-fr", "Alerte", "Texte", self._box(0.0), "Zone FR")
+        de = self._entry("de-de", "Warnung", "Text", self._box(10.0), "Zone DE")
+        resp = self._response([fr, de], lang="es")
+        props = resp.features[0].properties
+        assert props.title == "Alerte"
+        assert props.language == "fr-fr"
+
+    def test_unknown_language_bucket(self):
+        poly_unk = self._box(0.0)
+        poly_fr = self._box(10.0)
+        entries = [
+            self._entry("unknown", "Unknown Alert", "No language", poly_unk, "Zone UNK"),
+            self._entry("fr-fr", "Alerte", "Texte", poly_fr, "Zone FR"),
+        ]
+        resp_fr = self._response(entries, lang="fr")
+        props_fr = resp_fr.features[0].properties
+        assert props_fr.title == "Alerte"
+        assert props_fr.language == "fr-fr"
+
+        resp_default = self._response(entries)
+        props_default = resp_default.features[0].properties
+        assert props_default.title == "Unknown Alert"
+        assert props_default.language == "unknown"
+        assert props_default.regions == ["Zone UNK"]
+
+    def test_mixed_case_underscore_request(self):
+        fr = self._entry("fr-fr", "Alerte", "Texte", self._box(0.0), "Zone FR")
+        en = self._entry("en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN")
+        resp = self._response([fr, en], lang="EN_US")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.language == "en-us"
+
+    def test_unknown_subtag_request_falls_back_to_english(self):
+        unk = self._entry(
+            "unknown", "Unknown Alert", "No language", self._box(0.0), "Zone UNK"
+        )
+        en = self._entry(
+            "en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN"
+        )
+        # lang="unknown-ca" must not primary-subtag match the sentinel; it
+        # falls to English.
+        resp = self._response([unk, en], lang="unknown-ca")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.language == "en-us"
+
+    def test_unknown_exact_request_falls_back_to_english(self):
+        unk = self._entry(
+            "unknown", "Unknown Alert", "No language", self._box(0.0), "Zone UNK"
+        )
+        en = self._entry(
+            "en-us", "EN Warning", "EN text", self._box(10.0), "Zone EN"
+        )
+        # lang="unknown" must not exact-match the sentinel; it falls to
+        # English.
+        resp = self._response([unk, en], lang="unknown")
+        props = resp.features[0].properties
+        assert props.title == "EN Warning"
+        assert props.language == "en-us"
+
+    def test_unknown_only_group_falls_back_to_first_block(self):
+        unk = self._entry(
+            "unknown", "Unknown Alert", "No language", self._box(0.0), "Zone UNK"
+        )
+        entries = [unk]
+        # The selector itself must not return an empty selection.
+        assert select_language_entries(entries, "unknown") == entries
+        resp = self._response(entries, lang="unknown")
+        assert len(resp.features) == 1
+        props = resp.features[0].properties
+        assert props.title == "Unknown Alert"
+        assert props.language == "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -1115,6 +1451,7 @@ class TestNwsZoneResolution:
 
         assert len(entries) == 1
         assert entries[0].event == "Tornado Watch issued"
+        assert entries[0].language == "en-us"
         assert entries[0].polygon is not None
         # Union of two disjoint zone boxes -> MultiPolygon covering both
         assert entries[0].polygon.geom_type == "MultiPolygon"

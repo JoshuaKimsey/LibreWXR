@@ -87,6 +87,7 @@ def _decode_entry(payload: bytes) -> AlertEntry | None:
             area_desc=raw["area_desc"],
             url=raw["url"],
             polygon=ensure_valid_polygon(shape(polygon) if polygon else None),
+            language=raw.get("language", "unknown"),
         )
     except (zlib.error, ValueError, KeyError, TypeError, GEOSException) as exc:
         log.warning("Skipping undecodable alerts artifact row: %s", exc)

@@ -340,7 +340,9 @@ async def test_get_active_alerts_delegates(monkeypatch):
     )
     expected_response = AlertsResponse(type="FeatureCollection", features=[expected_feature])
 
-    async def mock_alerts_within_radius(store, lat, lon, radius_km=25.0, severity=None):
+    async def mock_alerts_within_radius(
+        store, lat, lon, radius_km=25.0, severity=None, lang=None
+    ):
         return expected_response
 
     monkeypatch.setattr("librewxr.mcp.tools.alerts_within_radius", mock_alerts_within_radius)
@@ -351,6 +353,48 @@ async def test_get_active_alerts_delegates(monkeypatch):
     assert len(result.features) == 1
     assert result.features[0].properties.title == "Delegated Alert"
     assert result.features[0].properties.uri == "test:delegated"
+
+
+@pytest.mark.mcp
+async def test_get_active_alerts_lang_passthrough():
+    """get_active_alerts passes lang through to alerts_within_radius."""
+    near_poly = Polygon([
+        (-100.1, 39.9), (-99.9, 39.9), (-99.9, 40.1), (-100.1, 40.1),
+        (-100.1, 39.9),
+    ])
+    fr = AlertEntry(
+        source_id="fr",
+        event="Alerte fr",
+        description="Texte fr",
+        severity="Severe",
+        effective="2026-01-01T00:00:00+00:00",
+        expires="2099-01-01T00:00:00+00:00",
+        area_desc="Test area",
+        url="https://example.test/multi-lang",
+        polygon=near_poly,
+        language="fr-fr",
+    )
+    en = AlertEntry(
+        source_id="en",
+        event="EN Warning",
+        description="EN text",
+        severity="Severe",
+        effective="2026-01-01T00:00:00+00:00",
+        expires="2099-01-01T00:00:00+00:00",
+        area_desc="Test area",
+        url="https://example.test/multi-lang",
+        polygon=near_poly,
+        language="en-us",
+    )
+    store = MockAlertsStore([fr, en])
+
+    result = await get_active_alerts(store, True, 40.0, -100.0, lang="en")
+    assert len(result.features) == 1
+    assert result.features[0].properties.title == "EN Warning"
+    assert result.features[0].properties.language == "en-us"
+
+    default = await get_active_alerts(store, True, 40.0, -100.0)
+    assert default.features[0].properties.language == "fr-fr"
 
 
 # ---------------------------------------------------------------------------

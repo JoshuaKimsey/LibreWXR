@@ -47,7 +47,8 @@ _FUTURE_EXPIRES = "2099-01-01T00:00:00+00:00"
 
 
 def _make_alert(event, severity, polygon, url="https://wmo.example.com/a",
-                expires=_FUTURE_EXPIRES, effective="2026-01-01T00:00:00+00:00"):
+                expires=_FUTURE_EXPIRES, effective="2026-01-01T00:00:00+00:00",
+                language="unknown"):
     return AlertEntry(
         source_id="test",
         event=event,
@@ -58,6 +59,7 @@ def _make_alert(event, severity, polygon, url="https://wmo.example.com/a",
         area_desc="Test Area",
         url=url,
         polygon=polygon,
+        language=language,
     )
 
 
@@ -123,6 +125,58 @@ async def test_alerts_within_radius_expiry():
     result = await alerts_within_radius(store, _QUERY_LAT, _QUERY_LON, 25.0)
     assert len(result.features) == 1
     assert result.features[0].properties.title == "Active"
+
+
+@pytest.mark.mcp
+async def test_alerts_within_radius_language_selection():
+    """Multiple language entries sharing a uri: lang picks one per uri."""
+    url = "https://wmo.example.com/multi-lang"
+    fr = _make_alert("Alerte fr", "Severe", _NEAR_POLY, url=url, language="fr-fr")
+    en = _make_alert("EN warning", "Severe", _NEAR_POLY, url=url, language="en-us")
+    store = _MockAlertsStore([fr, en])
+
+    # No lang: first entry per uri wins (unchanged behavior).
+    default = await alerts_within_radius(store, _QUERY_LAT, _QUERY_LON, 25.0)
+    assert len(default.features) == 1
+    assert default.features[0].properties.title == "Alerte fr"
+    assert default.features[0].properties.language == "fr-fr"
+
+    # Primary subtag: en -> en-us.
+    resp_en = await alerts_within_radius(
+        store, _QUERY_LAT, _QUERY_LON, 25.0, lang="en"
+    )
+    assert len(resp_en.features) == 1
+    assert resp_en.features[0].properties.title == "EN warning"
+    assert resp_en.features[0].properties.language == "en-us"
+
+    # Exact match: EN_US normalizes to en-us.
+    resp_exact = await alerts_within_radius(
+        store, _QUERY_LAT, _QUERY_LON, 25.0, lang="EN_US"
+    )
+    assert resp_exact.features[0].properties.language == "en-us"
+
+
+@pytest.mark.mcp
+async def test_alerts_within_radius_language_fallbacks():
+    """English fallback, then first-block fallback when English is absent."""
+    url = "https://wmo.example.com/fallback"
+    fr = _make_alert("Alerte fr", "Severe", _NEAR_POLY, url=url, language="fr-fr")
+    en = _make_alert("EN warning", "Severe", _NEAR_POLY, url=url, language="en-us")
+    de = _make_alert("Warnung", "Severe", _NEAR_POLY, url=url, language="de-de")
+
+    with_en = _MockAlertsStore([fr, en])
+    resp_en = await alerts_within_radius(
+        with_en, _QUERY_LAT, _QUERY_LON, 25.0, lang="es"
+    )
+    assert resp_en.features[0].properties.title == "EN warning"
+    assert resp_en.features[0].properties.language == "en-us"
+
+    without_en = _MockAlertsStore([fr, de])
+    resp_fr = await alerts_within_radius(
+        without_en, _QUERY_LAT, _QUERY_LON, 25.0, lang="es"
+    )
+    assert resp_fr.features[0].properties.title == "Alerte fr"
+    assert resp_fr.features[0].properties.language == "fr-fr"
 
 
 @pytest.mark.mcp

@@ -265,6 +265,27 @@ dropped - a product call on inventing area upstream never specified.
 
 Planned for v1.1.1 (small, log-only).
 
+### WebSocket per-connection alert language
+
+Tracked in issue #74 - the deferred WebSocket half of the CAP alert-language work (the ingest,
+HTTP `/v2/alerts?lang=`, and MCP halves are handled separately).
+
+- [ ] Accept a `lang` option per connection for the `alerts` topic - a subscribe-message field
+  and/or a `?lang=` query parameter on the WS URL - using the same matching and fallback
+  semantics as `/v2/alerts?lang=` (exact tag -> primary subtag -> English -> first block).
+- [ ] Hub surgery: `ClientState` gains per-connection language state; `_serve_snapshot` and
+  `_broadcast` select the payload by the subscribing client's language; per-language payloads
+  are built and cached keyed on `(lang, artifact last_updated)` so subscribers sharing a
+  language share one build, while `lang`-less clients keep receiving the packaged no-params
+  body exactly as today.
+
+Note: deliberately deferred from the #74 language work. The alerts topic pushes one cached
+packaged payload to every subscriber and the subscribe message carries no per-connection
+options today, so per-connection language is hub surgery rather than a parameter passthrough.
+The HTTP and MCP paths cover requesting-client use cases; this half only matters once a push
+consumer wants localized text. If #74 closes with the HTTP/MCP work, file a fresh issue when
+scheduling this and update the reference above.
+
 ### Your ideas here
 
 - [ ] Placeholder: community feedback items TBD.

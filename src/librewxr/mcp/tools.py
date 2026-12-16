@@ -161,6 +161,7 @@ async def get_active_alerts(
     lon: float,
     radius_km: float = 25.0,
     severity: str | None = None,
+    lang: str | None = None,
 ) -> AlertsResponse:
     """Query active weather alerts near a point.
 
@@ -186,6 +187,9 @@ async def get_active_alerts(
         Search radius in kilometres (default 25.0).
     severity : str | None
         If set, only include alerts with this exact severity string.
+    lang : str | None
+        Preferred alert language; falls back per alert to English then the
+        alert's first language (default None = first language).
 
     Returns
     -------
@@ -196,7 +200,9 @@ async def get_active_alerts(
     if not alerts_enabled or alerts_store is None:
         return AlertsResponse(type="FeatureCollection", features=[])
 
-    return await alerts_within_radius(alerts_store, lat, lon, radius_km, severity)
+    return await alerts_within_radius(
+        alerts_store, lat, lon, radius_km, severity, lang=lang
+    )
 
 
 async def get_storm_cells(

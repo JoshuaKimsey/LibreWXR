@@ -243,6 +243,7 @@ Returns active weather alerts as a GeoJSON `FeatureCollection`. Each feature car
 | `lat`, `lon` | Alerts whose polygon contains the point (zone-based alerts are resolved to polygons at ingest, so no per-request NWS calls) |
 | `bbox` | `west,south,east,north` — alerts whose polygon intersects the box (polygon-only) |
 | `simplify` | Polygon simplification tolerance in meters (default `1000`, set `0` for full resolution) |
+| `lang` | Preferred alert language (exact match, then primary-subtag match, e.g. `fr` or `fr-CA`); falls back per alert to English, then the alert's first language |
 
 Returns `503 Service Unavailable` if `LIBREWXR_ALERTS_ENABLED=false` on the server.
 
@@ -275,7 +276,8 @@ Simplification only affects the geometry in the response — point/bbox filterin
         "expires": 1778709600,
         "description": "...",
         "regions": ["Jefferson County"],
-        "uri": "https://api.weather.gov/alerts/NWS-IDP-STS-12345678"
+        "uri": "https://api.weather.gov/alerts/NWS-IDP-STS-12345678",
+        "language": "en-us"
       }
     }
   ]

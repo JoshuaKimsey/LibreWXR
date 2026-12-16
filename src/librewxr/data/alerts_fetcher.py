@@ -181,7 +181,7 @@ def _extract_polygons_from_cap(
     """Parse CAP XML and return a list of AlertEntry objects.
 
     Adapted from Pirate Weather's WMO_Alerts_Local.py.
-    Handles CAP 1.1/1.2 namespaces, duplicate-language skipping, polygon
+    Handles CAP 1.1/1.2 namespaces, multi-language infos, polygon
     extraction, and geocode -> polygon conversion via the registered
     ``resolvers`` tables.
 
@@ -212,22 +212,13 @@ def _extract_polygons_from_cap(
         logger.debug("Dropped test CAP alert for %s (%s)", source_id, cap_url)
         return results
 
-    seen_languages: set[str] = set()
-
     for info in root.findall(".//cap:info" if ns else ".//info", ns):
         lang_elem = info.find("cap:language" if ns else "language", ns)
         lang = (
-            (lang_elem.text or "").strip().lower()
+            ((lang_elem.text or "").strip().lower().replace("_", "-") or "unknown")
             if lang_elem is not None
             else "unknown"
         )
-
-        # Use only the first language encountered for this alert
-        if not seen_languages:
-            seen_languages.add(lang)
-        elif lang not in seen_languages:
-            seen_languages.add(lang)
-            continue  # Skip additional languages
 
         urgency = _cap_text(info, "urgency", ns)
         if urgency.lower() == "past":
@@ -422,6 +413,7 @@ def _extract_polygons_from_cap(
                 area_desc="; ".join(area_descs),
                 url=cap_url,
                 polygon=merged,
+                language=lang,
             )
         )
 
@@ -697,6 +689,7 @@ def _alert_entry_from_nws(
         area_desc=props.get("areaDesc", ""),
         url=props.get("id", "") or feature.get("id", ""),
         polygon=polygon,
+        language="en-us",
     )
 
 

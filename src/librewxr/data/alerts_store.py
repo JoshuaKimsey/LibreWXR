@@ -23,6 +23,7 @@ class AlertEntry:
     area_desc: str
     url: str
     polygon: Optional[Polygon] = None
+    language: str = "unknown"
 
 
 def _as_polygonal(geom) -> Optional[Polygon]:
@@ -106,6 +107,7 @@ def entry_to_dict(a: AlertEntry) -> dict:
         "polygon": (
             a.polygon.__geo_interface__ if a.polygon is not None else None
         ),
+        "language": a.language,
     }
 
 
@@ -189,6 +191,7 @@ class AlertsStore:
                     polygon=ensure_valid_polygon(
                         shape(a["polygon"]) if a.get("polygon") else None
                     ),
+                    language=a.get("language", "unknown"),
                 )
                 for a in state.get("alerts", [])
             ]
