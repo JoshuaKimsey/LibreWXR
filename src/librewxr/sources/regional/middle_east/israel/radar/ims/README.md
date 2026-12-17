@@ -8,7 +8,10 @@ from the anonymous JSON + PNG endpoints behind the IMS radar page
 
 | Region   | Footprint                                         |
 | -------- | ------------------------------------------------- |
-| `ILCOMP` | Israel and surroundings, ~285 km around Bet Dagan |
+| `ILCOMP` | Israel and surroundings, ~240 km around Bet Dagan |
+
+The raw image spans ~285 km around the radar; the runtime coverage
+mask clips it to the 240 km default Doppler range.
 
 Bounds are the ones the IMS viewer gives its own Leaflet image overlay
 (`RADAR_IMAGE_BOUNDS.IMSRadar` in `radar-satellite.events.js`).

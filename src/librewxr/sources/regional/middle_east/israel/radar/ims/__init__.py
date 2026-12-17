@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Joshua Kimsey
 """IMS (Israel Meteorological Service) radar - self-contained source package.
 
-Covers Israel and its surroundings (~285 km around Bet Dagan) through the
+Covers Israel and its surroundings (~240 km around Bet Dagan) through the
 anonymous JSON + PNG endpoints behind the IMS radar page.  One region,
 ``ILCOMP``, in the ``MIDDLE_EAST`` group.
 """
