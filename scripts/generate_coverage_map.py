@@ -96,6 +96,7 @@ _msc   = _load_data_module(_SRC / "north_america/canada/radar/msc_canada/station
 _usa   = _load_data_module(_SRC / "north_america/usa/radar/stations.py")
 _mmd   = _load_data_module(_SRC / "southeast_asia/malaysia/radar/mmd/stations.py")
 _pagasa = _load_data_module(_SRC / "southeast_asia/philippines/radar/pagasa/stations.py")
+_ims   = _load_data_module(_SRC / "middle_east/israel/radar/ims/stations.py")
 
 MARN_RANGES = _marn.RANGE_OVERRIDES
 SNET_STATIONS = _marn.STATIONS
@@ -119,6 +120,8 @@ PAGASA_RANGES = _pagasa.RANGE_OVERRIDES
 JMA_STATIONS = _jma.STATIONS
 JMA_RANGES = _jma.RANGE_OVERRIDES
 JMA_COVERAGE_POLYGONS = _jma.COVERAGE_POLYGONS
+IMS_STATIONS = _ims.STATIONS
+IMS_RANGES = _ims.RANGE_OVERRIDES
 
 # Combined per-region range map for the map renderer.  Mirrors what
 # ``data.coverage`` builds at runtime — provider-supplied range overrides
@@ -131,6 +134,7 @@ REGION_RADAR_RANGE: dict[str, float] = {
     **MMD_RANGES,
     **PAGASA_RANGES,
     **JMA_RANGES,
+    **IMS_RANGES,
 }
 
 
@@ -439,6 +443,12 @@ def build_radar_sources() -> list[Source]:
         PHCOMP_STATIONS, range_for("PHCOMP"),
     ):
         radar.append(Source("PAGASA (Philippines)", pagasa_color, poly))
+
+    # IMS Israel — the single Bet Dagan C-band radar, at the default
+    # Doppler range the runtime coverage mask uses (no range override).
+    ims_color = "#ffbb78"
+    for poly in union_of_radar_circles(IMS_STATIONS, range_for("ILCOMP")):
+        radar.append(Source("IMS (Israel)", ims_color, poly))
 
     return radar
 
@@ -877,7 +887,7 @@ if __name__ == "__main__":
         sources=build_radar_sources(),
         output_path=RADAR_OUTPUT,
         title="LibreWXR — Radar Composite Coverage",
-        subtitle="NOAA RRQPE · NOAA MRMS · MSC Canada · MARN/SNET · OPERA Europe · DPC Italy · CWA / QPESUMS Taiwan · JMA HRPN Japan · MET Malaysia · PAGASA Philippines",
+        subtitle="NOAA RRQPE · NOAA MRMS · MSC Canada · MARN/SNET · OPERA Europe · DPC Italy · CWA / QPESUMS Taiwan · JMA HRPN Japan · MET Malaysia · PAGASA Philippines · IMS Israel",
         legend_title="Radar composites",
         alpha_fill=0.40,
         hatch="//",

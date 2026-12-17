@@ -54,6 +54,23 @@ def test_mmd_provider_is_registered():
     assert len(pagasa) == 1
 
 
+def test_ims_provider_is_registered():
+    """IMS is the only MIDDLE_EAST source and opts out of carry-forward,
+    so a slot without an IMS frame falls through to RRQPE."""
+    from librewxr.config import settings
+    from librewxr.sources import RADAR_PROVIDERS
+    from librewxr.sources._base import RadarSourceContribution
+
+    contribs = [p(settings) for p in RADAR_PROVIDERS]
+    middle_east = [
+        c for c in contribs
+        if isinstance(c, RadarSourceContribution) and c.group == "MIDDLE_EAST"
+    ]
+    assert len(middle_east) == 1
+    assert {r.name for r in middle_east[0].regions} == {"ILCOMP"}
+    assert middle_east[0].carry_forward is False
+
+
 def test_protocols_and_contribution_dataclasses_importable():
     from librewxr.sources._base import (
         NWPContribution,

@@ -263,6 +263,19 @@ class Settings(BaseSettings):
     # response whose ``Last-Modified`` is more than this far behind wall
     # clock is treated as legitimately old data, not relabelled forward.
     mmd_publish_lag_sec: int = 600
+    # IMS (Israel Meteorological Service) radar via the anonymous JSON +
+    # PNG endpoints behind the IMS radar page.  ILCOMP region, MIDDLE_EAST
+    # group.  5-min native cadence; serves both the 10-min and a 5-min
+    # store grid.
+    ims_base_url: str = "https://ims.gov.il"
+    ims_enabled: bool = True
+    # Publication lag (seconds) used as a ceiling when labelling frame
+    # timestamps, as with mmd_publish_lag_sec.  IMS publishes each 5-min
+    # frame ~5-20 min after its scan time; the newest listed frame is
+    # labelled at the current wall-clock 5-min slot so the newest slot is
+    # populated, unless it is older than this, in which case it keeps its
+    # scan time and ILCOMP falls through to RRQPE.
+    ims_publish_lag_sec: int = 1200
     # PAGASA (Philippine Atmospheric, Geophysical and Astronomical
     # Services Administration) PANAHON radar mosaic via the anonymous
     # same-origin JSON+PNG API at panahon.gov.ph (the old CDN host was
