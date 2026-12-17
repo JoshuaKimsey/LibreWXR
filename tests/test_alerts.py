@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Joshua Kimsey
 
 import json
+import logging
 import shutil
 import time
 import zipfile
@@ -831,6 +832,69 @@ class TestInvalidPolygonHandling:
         assert entries[0].polygon is not None
         assert entries[0].polygon.is_valid is True
         assert entries[0].polygon.is_empty is False
+
+    def test_extract_polygons_aggregates_unrecoverable_ring_drops(self, caplog):
+        """All-degenerate rings log one aggregate WARNING per CAP document."""
+        cap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+          <info>
+            <language>en-US</language>
+            <event>Severe Weather</event>
+            <severity>Severe</severity>
+            <effective>2026-05-07T00:15:00-05:00</effective>
+            <expires>2099-05-07T06:00:00-05:00</expires>
+            <area>
+              <areaDesc>Degenerate Area</areaDesc>
+              <polygon>31.0,29.5 31.0,29.5 31.0,29.5 31.0,29.5</polygon>
+            </area>
+          </info>
+        </alert>"""
+        cap_url = "https://example.com/degenerate-cap"
+        caplog.set_level(logging.WARNING)
+        entries = _extract_polygons_from_cap(cap_xml, "id-bmkg", cap_url, [])
+
+        assert entries == []
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        message = warnings[0].getMessage()
+        assert "unrecoverable polygon ring" in message
+        assert cap_url in message
+        assert "dropped entirely" in message
+        assert not any(
+            "Dropping unrecoverable polygon" in r.getMessage() for r in warnings
+        )
+
+    def test_extract_polygons_keeps_valid_ring_when_sibling_degenerate(self, caplog):
+        """A degenerate ring is dropped without losing a valid sibling ring."""
+        cap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+          <info>
+            <language>en-US</language>
+            <event>Severe Weather</event>
+            <severity>Severe</severity>
+            <effective>2026-05-07T00:15:00-05:00</effective>
+            <expires>2099-05-07T06:00:00-05:00</expires>
+            <area>
+              <areaDesc>Mixed Area</areaDesc>
+              <polygon>31.0,29.5 31.0,29.5 31.0,29.5 31.0,29.5</polygon>
+              <polygon>31.0,29.5 31.0,29.6 31.1,29.6 31.1,29.5 31.0,29.5</polygon>
+            </area>
+          </info>
+        </alert>"""
+        cap_url = "https://example.com/mixed-cap"
+        caplog.set_level(logging.WARNING)
+        entries = _extract_polygons_from_cap(cap_xml, "id-bmkg", cap_url, [])
+
+        assert len(entries) == 1
+        assert entries[0].polygon is not None
+        assert entries[0].polygon.is_valid is True
+        assert entries[0].polygon.area == pytest.approx(0.01)
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        message = warnings[0].getMessage()
+        assert "unrecoverable polygon ring" in message
+        assert cap_url in message
+        assert "dropped entirely" not in message
 
     def test_replace_all_repairs_invalid_polygon(self):
         store = AlertsStore()

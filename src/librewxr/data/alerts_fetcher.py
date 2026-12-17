@@ -212,6 +212,8 @@ def _extract_polygons_from_cap(
         logger.debug("Dropped test CAP alert for %s (%s)", source_id, cap_url)
         return results
 
+    dropped_rings = 0
+    ring_only_infos = 0
     for info in root.findall(".//cap:info" if ns else ".//info", ns):
         lang_elem = info.find("cap:language" if ns else "language", ns)
         lang = (
@@ -276,6 +278,7 @@ def _extract_polygons_from_cap(
         resolved_polys: list[Polygon] = []
         resolved_ids: set[int] = set()
         area_descs: list[str] = []
+        info_ring_drops = 0
 
         for area in info.findall("cap:area" if ns else "area", ns):
             area_desc = (
@@ -331,7 +334,14 @@ def _extract_polygons_from_cap(
                     # repair it here, drop it if unrecoverable.
                     poly = ensure_valid_polygon(poly_raw)
                     if poly is None:
-                        logger.warning("Dropping unrecoverable polygon for %s", source_id)
+                        # Per-ring WARNINGs flood the log and its WARNING+
+                        # file mirror on feeds that publish degenerate rings
+                        # every cycle (BMKG InaTEWS); the per-document
+                        # aggregate at the end of the parse is the operator
+                        # signal.
+                        logger.debug("Dropping unrecoverable polygon for %s", source_id)
+                        dropped_rings += 1
+                        info_ring_drops += 1
                         continue
                     explicit_polys.append(poly)
 
@@ -353,6 +363,8 @@ def _extract_polygons_from_cap(
                 resolved_polys.append(poly)
 
         if not explicit_polys and not resolved_polys:
+            if info_ring_drops:
+                ring_only_infos += 1
             # Fully-processed <info> that produced no entry (no usable
             # <polygon> and no resolvable geocode) is dropped — surface it at
             # DEBUG so dropped alerts are discoverable.
@@ -416,6 +428,23 @@ def _extract_polygons_from_cap(
                 language=lang,
             )
         )
+
+    if dropped_rings:
+        if ring_only_infos:
+            logger.warning(
+                "Dropped %d unrecoverable polygon ring(s) from CAP alert %s; "
+                "%d info block(s) had no remaining geometry and were dropped "
+                "entirely",
+                dropped_rings,
+                cap_url,
+                ring_only_infos,
+            )
+        else:
+            logger.warning(
+                "Dropped %d unrecoverable polygon ring(s) from CAP alert %s",
+                dropped_rings,
+                cap_url,
+            )
 
     return results
 
