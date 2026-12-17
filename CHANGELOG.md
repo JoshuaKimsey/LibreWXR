@@ -7,6 +7,22 @@ and commit the result alongside the version bump.
 
 ---
 
+## [v1.2.0](https://github.com/JoshuaKimsey/LibreWXR/releases/tag/v1.2.0)
+
+2026-12-17
+
+### Added
+
+- **IMS Israel radar (`ILCOMP`, new `MIDDLE_EAST` region group)** - the Bet Dagan C-band radar via the anonymous JSON + PNG endpoints behind the IMS radar viewer, decoded from the published 16-stop colour ramp (documented as a provisional calibration, measured against 23 live frames). Israel previously had only the global RRQPE band; a missing or stale frame falls through to RRQPE. Contributed by HarelM, closing #68.
+- **Alert language selection (#74)** - every CAP `<info>` language block is kept at ingest, and `GET /v2/alerts` accepts an optional `lang` parameter (exact match first, then primary subtag: `de` matches `de-DE` and `de-CH`), falling back per alert to English and then the alert's first language. Each feature carries a new `language` property naming the language actually used, and the MCP `get_active_alerts` tool accepts the same `lang`. Requests without `lang` behave exactly as before. Requested by rcspam (Advanced Weather Widget).
+
+### Fixed
+
+- **MET Malaysia publish-lag ceiling** - a stale MMD response is no longer relabelled forward as fresh: a `Last-Modified` older than `LIBREWXR_MMD_PUBLISH_LAG_SEC` now keeps its real timestamps, so bounded carry-forward bridges the gap and the region falls through to coarser tiers. The code now matches what the setting always documented. Spotted by HarelM while writing the IMS source.
+- **Alerts ingest log hygiene** - degenerate CAP polygon rings (seen from the BMKG InaTEWS feed) no longer emit one WARNING per ring per cycle; each affected CAP document logs a single aggregated WARNING with the ring count and URL, and explicitly calls out alerts that were dropped entirely.
+
+---
+
 ## [v1.1.0 — Alerts artifact, alert-type filter, fetch boundary fix](https://github.com/JoshuaKimsey/LibreWXR/releases/tag/v1.1.0)
 
 2026-12-14
