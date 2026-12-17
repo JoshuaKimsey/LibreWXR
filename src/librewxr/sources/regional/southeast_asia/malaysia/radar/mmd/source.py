@@ -279,7 +279,14 @@ def _frame_timestamps(
     # don't lie about freshness — anchor on LM.
     real_latest = ((last_modified_unix - publish_lag_sec) // _CADENCE_SEC) * _CADENCE_SEC
     wall_slot = (now // _CADENCE_SEC) * _CADENCE_SEC
-    latest = max(real_latest, wall_slot)
+    if now - last_modified_unix > publish_lag_sec:
+        # Genuinely old data (the documented stale-content ceiling):
+        # keep its own timestamps instead of relabelling forward, so
+        # the fetcher's bounded carry-forward bridges the gap and the
+        # region then falls through to coarser tiers.
+        latest = real_latest
+    else:
+        latest = max(real_latest, wall_slot)
     return [latest - (_MMD_EXPECTED_FRAMES - 1 - i) * _CADENCE_SEC
             for i in range(_MMD_EXPECTED_FRAMES)]
 

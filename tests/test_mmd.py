@@ -326,13 +326,25 @@ class TestFrameTimestamps:
         assert ts[0] == self._utc(2026, 5, 16, 8, 10, 0)
 
     def test_stale_lm_does_not_label_as_fresh(self):
-        # If LM is hours behind wall clock (which would happen with no
-        # wall-clock shift), we'd anchor on it.  With wall-clock shift,
-        # we relabel forward so the newest frame is always at "now".
+        # A Last-Modified older than the publish-lag ceiling is
+        # genuinely old data: it keeps its own timestamps instead of
+        # being relabelled forward to the current slot.
         now = self._utc(2026, 5, 16, 12, 5, 0)
         lm = self._utc(2026, 5, 16, 6, 21, 5)
         ts = _frame_timestamps(lm, 600, now_unix=now)
-        assert ts[-1] == self._utc(2026, 5, 16, 12, 0, 0)
+        assert ts[-1] == self._utc(2026, 5, 16, 6, 10, 0)
+        assert ts[0] == self._utc(2026, 5, 16, 5, 20, 0)
+
+    def test_lm_age_at_lag_ceiling_boundary(self):
+        # Age exactly at the ceiling still relabels (strictly greater
+        # counts as stale); one second past it anchors on the real slot.
+        now = self._utc(2026, 5, 16, 9, 11, 0)
+        lm = self._utc(2026, 5, 16, 9, 1, 0)
+        ts = _frame_timestamps(lm, 600, now_unix=now)
+        assert ts[-1] == self._utc(2026, 5, 16, 9, 10, 0)
+        ts_old = _frame_timestamps(lm - 1, 600, now_unix=now)
+        assert ts_old[-1] == self._utc(2026, 5, 16, 8, 50, 0)
+        assert ts_old[0] == self._utc(2026, 5, 16, 8, 0, 0)
 
     def test_future_lm_does_not_lie_about_freshness(self):
         # Reverse skew: if LM is from the future (client clock behind
