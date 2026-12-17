@@ -10,7 +10,7 @@ status, as this file and the issues are kept in sync. The lists are not exhausti
 
 ## The path to 1.0.0
 
-The current version is 1.1.0. Every section below is an unordered theme: each ships as its
+The current version is 1.2.0. Every section below is an unordered theme: each ships as its
 own 0.x release whenever it is next in line, with the version number assigned at release
 time.
 
@@ -58,7 +58,7 @@ alignment, so it can land alongside any release.
   record + `mcp-publisher login dns`); the GitHub namespace is treated as unusable for the
   `api.librewxr.net` remote under the domain-matching rule.
 - [ ] Create `server.json` at the repo root per the runbook template; `version` tracks
-  `pyproject.toml` at publish time (1.1.0 today - re-check when executing).
+  `pyproject.toml` at publish time (1.2.0 today - re-check when executing).
 - [ ] Publish the hosted instance; published `(name, version)` pairs are immutable, so the
   registry is only touched on real `pyproject.toml` version bumps.
 - [ ] Follow-up: align the SEP-2127 server card name with the chosen namespace - one
@@ -237,13 +237,11 @@ per-region scan metadata, per-tile two-scan rendering and a `/v2/radar/latest`
 endpoint; that design is deliberately not adopted here - the RainViewer compatibility
 contract keeps clients dumb (frame time is generation time, per RainViewer's own
 docs), and repeated scans are a backend content problem for the backend to fix.
-Planned for 1.2.0, after the 1.1.0 alerts-artifact line.
+Planned for a feature release after 1.2.0 (1.2.0 shipped the CAP alert-language work and the IMS Israel radar instead).
 
 ### Alerts ingest log hygiene (InaTEWS malformed polygons)
 
-No tracking issue yet - file one when scheduling this.
-
-- [ ] Demote the per-ring `Dropping unrecoverable polygon` WARNING
+- [x] Demote the per-ring `Dropping unrecoverable polygon` WARNING
   (`alerts_fetcher.py`, one line per bad `<polygon>`, re-logged every 300 s
   cycle) to DEBUG, and emit one aggregated WARNING per source per fetch cycle
   carrying a count and the CAP URL. Observed volume: the Indonesian BMKG
@@ -253,7 +251,7 @@ No tracking issue yet - file one when scheduling this.
   file mirror. The condition itself is correct and upstream-driven - the
   v0.6.1 crash fix (`cca95cd`) was caused by the same feed - and only the
   logging changes; no behaviour change.
-- [ ] Give the fully-dropped case a visible trace alongside the demotion: an
+- [x] Give the fully-dropped case a visible trace alongside the demotion: an
   alert whose only geometry is an unrecoverable ring is dropped entirely at
   DEBUG (no geocode provider covers Indonesia), so the aggregated WARNING
   is the only operator signal that real thunderstorm alerts vanished.
@@ -263,7 +261,7 @@ point-like degenerate rings by buffering a collapsed ring's centroid by a
 few km, so BMKG thunderstorm cells appear on the map instead of being
 dropped - a product call on inventing area upstream never specified.
 
-Planned for v1.1.1 (small, log-only).
+Note: shipped in 1.2.0 (log-only, no behaviour change; no dedicated tracking issue).
 
 ### WebSocket per-connection alert language
 
