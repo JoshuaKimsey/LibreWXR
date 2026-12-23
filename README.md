@@ -28,7 +28,7 @@ Rain Viewer recently (as of January 1st, 2026) restricted their free API tier. L
 | | Rain Viewer free tier | LibreWXR (self-hosted) |
 |---|---|---|
 | Max zoom level | 7 | 12 (configurable) |
-| Color schemes | Universal Blue only | 15 schemes + raw grayscale, fully replaceable |
+| Color schemes | Universal Blue only | 16 schemes + raw grayscale, fully replaceable |
 | Satellite layer | None | Global (GOES / Meteosat / Himawari composite) |
 | Forecast layer | None | 60-minute nowcast (radar extrapolation + NWP blend) |
 | Lightning overlay | None | GOES GLM + Meteosat-12 LI (EUMETSAT side needs a free API key) |
@@ -45,7 +45,7 @@ Beyond compatibility, the goal is a far more customizable API backend for self-h
 ## Features
 
 - **Rain Viewer v2 API compatible** — drop-in replacement, no client changes needed
-- **All 15 color schemes** — Black & White, Rainviewer Original, Universal Blue, Titan, The Weather Channel (TWC), Meteored, NEXRAD Level III, Rainbow @ Selex SI, Dark Sky, Datameteo Valerio, Viper HD, MRMS CREF, 33/40 Max Storm, MetService NZ (Dark), Windy, plus raw grayscale — or serve your own complete scheme set with `LIBREWXR_COLOR_SCHEMES_FILE` (a local CSV or any http(s) URL)
+- **All 16 color schemes** — Black & White, Rainviewer Original, Universal Blue, Titan, The Weather Channel (TWC), Meteored, NEXRAD Level III, Rainbow @ Selex SI, Dark Sky, Datameteo Valerio, Viper HD, MRMS CREF, 33/40 Max Storm, MetService NZ (Dark), Windy, Universal Blue (Violet Snow), plus raw grayscale — or serve your own complete scheme set with `LIBREWXR_COLOR_SCHEMES_FILE` (a local CSV or any http(s) URL)
 - **Custom color palettes** — point `LIBREWXR_COLOR_SCHEMES_FILE` at a local file or any http(s) URL (a GitHub Gist works) and the resolved table becomes the complete scheme set; palette changes hot-reload on the next fetch cycle with the packaged table as fallback
 - **Tile sizes** — 256px and 512px
 - **Image formats** — PNG and WebP (with configurable lossy/lossless quality)
@@ -394,7 +394,7 @@ GET /v2/radar/{timestamp}/{size}/{z}/{x}/{y}/{color}/{smooth}_{snow}.{ext}
 | `size` | `256`, `512` | Tile size in pixels |
 | `z` | integer | Zoom level |
 | `x`, `y` | integer-valued strings | Standard slippy map tile coordinates — segments containing a dot are interpreted as lat/lon (see the Radar Point Tiles section) |
-| `color` | `0`-`14`, `255` by default | Color scheme (custom palettes redefine the ID space — see below) |
+| `color` | `0`-`15`, `255` by default | Color scheme (custom palettes redefine the ID space — see below) |
 | `smooth` | `0`, `1` | Enable smoothing |
 | `snow` | `0`, `1` | Enable snow precipitation colors |
 | `ext` | `png`, `webp` | Image format |
@@ -429,6 +429,7 @@ Ready-made integration snippets: see [`docs/web-integration-guide.md`](docs/web-
 | 12 | 33/40 Max Storm |
 | 13 | MetService NZ (Dark) |
 | 14 | Windy |
+| 15 | Universal Blue (Violet Snow) |
 | 255 | Raw (grayscale) |
 <!-- END GENERATED: color-scheme-table -->
 
@@ -740,7 +741,7 @@ The `examples/` directory contains three self-contained HTML files showcasing th
 - **Source selector** — switch between local (`localhost:8080`) and the public instance (`api.librewxr.net`) with auto-detection
 - **Layer modes** — Radar, Satellite, or Radar + Satellite (satellite as background under radar)
 - **Light/dark theme** — toggles both the base map and UI styling
-- **Color scheme selector** — the instance's full scheme list (15 + raw grayscale by default), populated from `radar.colorSchemes`
+- **Color scheme selector** — the instance's full scheme list (16 + raw grayscale by default), populated from `radar.colorSchemes`
 - **Weather-alerts overlay** — severity-styled WMO alert polygons
 - **Options panel** — collapsible controls for smoothing, snow mask, PNG/WebP output format, and 256/512px tile size with HiDPI auto-detection
 - **Motion arrows** — off, light, or dark
