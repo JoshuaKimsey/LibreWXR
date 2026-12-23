@@ -114,9 +114,10 @@ class TestConcurrentLazyInit:
 # External palettes: packaged golden values, strict parsing, apply semantics
 # ---------------------------------------------------------------------------
 
-# The registry the packaged CSV derives.  This is the pre-external-palette
-# hardcoded literal, unchanged; only the CSV header's decorative column 2
-# differs from it ("Original" -> "Rainviewer Original").
+# The registry the packaged CSV derives.  IDs 0-14 are the
+# pre-external-palette hardcoded literal, unchanged; only the CSV header's
+# decorative column 2 differs from it ("Original" -> "Rainviewer Original").
+# 15 was added to the packaged table afterwards.
 EXPECTED_NAMES = {
     0: "Black and White",
     1: "Rainviewer Original",
@@ -133,6 +134,7 @@ EXPECTED_NAMES = {
     12: "33/40 Max Storm",
     13: "MetService NZ (Dark)",
     14: "Windy",
+    15: "Universal Blue (Violet Snow)",
 }
 
 # (scheme, pixel value) -> RGBA, frozen from the pre-change table.  These
@@ -144,9 +146,14 @@ GOLDEN_RAIN = {
     (7, 200): [255, 62, 255, 255],
     (11, 255): [149, 87, 198, 255],
     (14, 33): [0, 0, 0, 0],
+    # 15 shares Universal Blue's rain column: same value as (2, 128).
+    (15, 128): [255, 238, 0, 255],
 }
 GOLDEN_SNOW = {
     (7, 100): [123, 235, 255, 255],
+    # 15's violet snow ramp at 10 dBZ and 30 dBZ ((dBZ + 32) * 2).
+    (15, 84): [201, 184, 255, 255],
+    (15, 124): [122, 80, 224, 255],
 }
 
 
@@ -188,7 +195,7 @@ class TestPackagedGolden:
     def test_registry_populated_at_import(self):
         # scripts import SCHEME_NAMES without ever touching a LUT.
         assert SCHEME_NAMES is schemes.SCHEME_NAMES
-        assert len(SCHEME_NAMES) == 15
+        assert len(SCHEME_NAMES) == 16
 
     def test_routes_holds_the_same_dict_object(self):
         # ``api.routes`` imports SCHEME_NAMES by name; a reload must mutate

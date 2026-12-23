@@ -127,7 +127,7 @@ This is the starting point for any integration. It returns metadata about all av
 }
 ```
 
-(The real response lists all 15 color schemes in `colorSchemes` with the default packaged table — the example above is abbreviated. A custom palette can define 1-255 schemes instead.)
+(The real response lists all 16 color schemes in `colorSchemes` with the default packaged table — the example above is abbreviated. A custom palette can define 1-255 schemes instead.)
 
 **Fields:**
 
@@ -158,7 +158,7 @@ This is where the actual tile images come from. Your map library will call this 
 | `z` | Zoom level | `0` to `12` (configurable max) |
 | `x` | Tile column | `0` to `2^z - 1` |
 | `y` | Tile row | `0` to `2^z - 1` |
-| `color` | Color scheme ID | `0` to `14`, or `255` with the default table (custom palettes redefine IDs — see [Color Schemes](#color-schemes)) |
+| `color` | Color scheme ID | `0` to `15`, or `255` with the default table (custom palettes redefine IDs — see [Color Schemes](#color-schemes)) |
 | `smooth_snow` | Smoothing and snow flags, joined with `_` | `{0 or 1}_{0 or 1}` |
 | `ext` | Image format | `png` or `webp` |
 
@@ -1275,6 +1275,7 @@ LibreWXR supports the 9 original Rain Viewer color schemes, a contributed scheme
 | 12 | 33/40 Max Storm | Stepped 5-dBZ palette designed by ABC 33/40 Chief Meteorologist James Aydelott, published via Ben Mitchell's WxTools (WxTools.org). Green ramp for light precip (10–30 dBZ) stepping through yellow / orange / red for moderate-to-heavy, into a pink / magenta convective band at 55+ dBZ. Snow variant reuses the Universal Blue gradient. Also used by RadarScope, Supercell Wx, and others |
 | 13 | MetService NZ (Dark) | MetService New Zealand-inspired palette (dark-basemap variant), contributed by ashuttl via GitHub discussion #4 |
 | 14 | Windy | Radar palette inspired by the iOS Windy app, contributed by Gerrit Grunwald (Photo-Planner); gray for light precipitation deepening through blue / teal / green / yellow / orange into deep purple for extreme reflectivity |
+| 15 | Universal Blue (Violet Snow) | Universal Blue's rain colors with a violet snow ramp in the same 5-dBZ steps, for colorful light basemaps (OpenStreetMap Standard, Mapbox Streets) where Universal Blue's pale-blue snow blends into the map's own water and land colors |
 | 255 | Raw | Grayscale proportional to dBZ — useful for custom client-side coloring |
 <!-- END GENERATED: color-scheme-table-descriptions -->
 
@@ -1423,7 +1424,7 @@ The two map examples include:
 - **Source selector** — switch between your local server and the public instance (`api.librewxr.net`) without editing code. Auto-detects the best default based on how the file is opened.
 - **Layer modes** — Radar, Satellite, or Radar + Satellite (satellite as a cloud background under animated radar)
 - **Light/dark theme** — toggles both the base map style and UI colors
-- **Color scheme selector** — the instance's full scheme list (15 + raw grayscale by default), populated from `radar.colorSchemes`
+- **Color scheme selector** — the instance's full scheme list (16 + raw grayscale by default), populated from `radar.colorSchemes`
 - **Motion arrows and nowcast** — with full animation support
 - **Draggable scrubber** — timeline with past/nowcast visual distinction and tick labels
 - **Weather-alerts overlay** — severity-styled WMO alert polygons (toggleable)
