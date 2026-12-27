@@ -69,6 +69,7 @@ DESCRIPTIONS = {
     12: "Stepped 5-dBZ palette designed by ABC 33/40 Chief Meteorologist James Aydelott, published via Ben Mitchell's WxTools (WxTools.org). Green ramp for light precip (10–30 dBZ) stepping through yellow / orange / red for moderate-to-heavy, into a pink / magenta convective band at 55+ dBZ. Snow variant reuses the Universal Blue gradient. Also used by RadarScope, Supercell Wx, and others",
     13: "MetService New Zealand-inspired palette (dark-basemap variant), contributed by ashuttl via GitHub discussion #4",
     14: "Radar palette inspired by the iOS Windy app, contributed by Gerrit Grunwald (Photo-Planner); gray for light precipitation deepening through blue / teal / green / yellow / orange into deep purple for extreme reflectivity",
+    15: "Universal Blue's rain colors with a violet snow ramp in the same 5-dBZ steps, for colorful light basemaps (OpenStreetMap Standard, Mapbox Streets) where Universal Blue's pale-blue snow blends into the map's own water and land colors",
     255: "Grayscale proportional to dBZ — useful for custom client-side coloring",
 }
 
@@ -179,7 +180,7 @@ def update_region(path: Path, region: str) -> bool:
 
 def stale_scan() -> list[tuple[str, str]]:
     """Search for stale scheme-count strings; return (path, line) hits."""
-    n = len(SCHEME_NAMES)  # 15 named schemes (0..14); 255 is raw grayscale.
+    n = len(SCHEME_NAMES)  # 16 named schemes (0..15); 255 is raw grayscale.
     # Stale count patterns: the current count is ``n`` named schemes (IDs
     # 0..n-1) plus raw grayscale 255. Anything spelling the previous count
     # (``n-1`` named schemes, IDs 0..n-2) or older is stale.
