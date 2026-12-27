@@ -45,7 +45,7 @@ Beyond compatibility, the goal is a far more customizable API backend for self-h
 ## Features
 
 - **Rain Viewer v2 API compatible** — drop-in replacement, no client changes needed
-- **All 16 color schemes** — Black & White, Rainviewer Original, Universal Blue, Titan, The Weather Channel (TWC), Meteored, NEXRAD Level III, Rainbow @ Selex SI, Dark Sky, Datameteo Valerio, Viper HD, MRMS CREF, 33/40 Max Storm, MetService NZ (Dark), Windy, Universal Blue (Violet Snow), plus raw grayscale — or serve your own complete scheme set with `LIBREWXR_COLOR_SCHEMES_FILE` (a local CSV or any http(s) URL)
+- **All 16 color schemes** — Black & White, Rainviewer Original, Universal Blue, Titan, The Weather Channel (TWC), Meteored, NEXRAD Level III, Rainbow @ Selex SI, Dark Sky, Datameteo Valerio, Viper HD, MRMS CREF, 33/40 Max Storm, MetService NZ (Dark), Windy, Universal Blue: Enhanced Snow, plus raw grayscale — or serve your own complete scheme set with `LIBREWXR_COLOR_SCHEMES_FILE` (a local CSV or any http(s) URL)
 - **Custom color palettes** — point `LIBREWXR_COLOR_SCHEMES_FILE` at a local file or any http(s) URL (a GitHub Gist works) and the resolved table becomes the complete scheme set; palette changes hot-reload on the next fetch cycle with the packaged table as fallback
 - **Tile sizes** — 256px and 512px
 - **Image formats** — PNG and WebP (with configurable lossy/lossless quality)
@@ -429,7 +429,7 @@ Ready-made integration snippets: see [`docs/web-integration-guide.md`](docs/web-
 | 12 | 33/40 Max Storm |
 | 13 | MetService NZ (Dark) |
 | 14 | Windy |
-| 15 | Universal Blue (Violet Snow) |
+| 15 | Universal Blue: Enhanced Snow |
 | 255 | Raw (grayscale) |
 <!-- END GENERATED: color-scheme-table -->
 

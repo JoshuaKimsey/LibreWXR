@@ -134,7 +134,7 @@ EXPECTED_NAMES = {
     12: "33/40 Max Storm",
     13: "MetService NZ (Dark)",
     14: "Windy",
-    15: "Universal Blue (Violet Snow)",
+    15: "Universal Blue: Enhanced Snow",
 }
 
 # (scheme, pixel value) -> RGBA, frozen from the pre-change table.  These

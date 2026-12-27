@@ -1275,7 +1275,7 @@ LibreWXR supports the 9 original Rain Viewer color schemes, a contributed scheme
 | 12 | 33/40 Max Storm | Stepped 5-dBZ palette designed by ABC 33/40 Chief Meteorologist James Aydelott, published via Ben Mitchell's WxTools (WxTools.org). Green ramp for light precip (10–30 dBZ) stepping through yellow / orange / red for moderate-to-heavy, into a pink / magenta convective band at 55+ dBZ. Snow variant reuses the Universal Blue gradient. Also used by RadarScope, Supercell Wx, and others |
 | 13 | MetService NZ (Dark) | MetService New Zealand-inspired palette (dark-basemap variant), contributed by ashuttl via GitHub discussion #4 |
 | 14 | Windy | Radar palette inspired by the iOS Windy app, contributed by Gerrit Grunwald (Photo-Planner); gray for light precipitation deepening through blue / teal / green / yellow / orange into deep purple for extreme reflectivity |
-| 15 | Universal Blue (Violet Snow) | Universal Blue's rain colors with a violet snow ramp in the same 5-dBZ steps, for colorful light basemaps (OpenStreetMap Standard, Mapbox Streets) where Universal Blue's pale-blue snow blends into the map's own water and land colors |
+| 15 | Universal Blue: Enhanced Snow | Universal Blue's rain colors with a violet snow ramp in the same 5-dBZ steps, for colorful light basemaps (OpenStreetMap Standard, Mapbox Streets) where Universal Blue's pale-blue snow blends into the map's own water and land colors |
 | 255 | Raw | Grayscale proportional to dBZ — useful for custom client-side coloring |
 <!-- END GENERATED: color-scheme-table-descriptions -->
 
