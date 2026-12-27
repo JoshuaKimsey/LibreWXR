@@ -1,5 +1,7 @@
 # THE PUBLIC API (API.LIBREWXR.NET) IS CURRENTLY EXPERIENCING ISSUES DUE TO A PROBLEM WITH THE SERVER RACK HOSTING IT. API SERVICE MAY BE INTERRUPTED, SPOTTY, OR NON-FUNCTIONAL UNTIL THIS IS RESOLVED. MY APOLOGIES FOR THE DISRUPTION.
 
+## If you need radar service restored urgently, please use Pirate Weather's instance of LibreWXR instead: https://docs.pirateweather.net/en/latest/API/radar
+
 <p align="center">
   <img src="LibreWXR-Logo.png" alt="LibreWXR" width="200">
 </p>
