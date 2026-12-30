@@ -8,12 +8,13 @@ CC-BY-4.0.  Each fetch returns a GIF89a holding 6 frames at 10-min
 cadence (60 min of backfill), with metadata (timestamp, legend, range,
 sensor list) burned into the right-side chrome panel.
 
-Two upstream canvas layouts are accepted: the legacy 1352x570 and the
-current 1352x769.  As of 2026-09 upstream extended the canvas by 199
-rows below the map area (pure white filler in the map column x<1100, a
-text panel in the chrome column x>=1100).  The radar map occupies rows
-0-569 in both layouts with identical pixel scale, so the sub-rectangle
-crops are layout-independent; any other canvas size fails loudly.
+Three upstream canvas layouts are accepted: the legacy 1352x570, the
+1352x769 seen from 2026-09, and the 1322x530 seen from 2026-12.  The
+1352x769 canvas only adds 199 rows below the map area (pure white filler
+in the map column x<1100, a text panel in the chrome column x>=1100), so
+both 1352-wide layouts share the same sub-rectangle crops.  The 1322x530
+canvas renders the map at a smaller scale (1070x530 px), so its regions
+are resampled onto the same grids.  Any other canvas size fails loudly.
 
 The two coverage zones — Peninsular Malaysia + N. Sumatra and East
 Malaysia + Brunei — are sub-rectangles of the radar map area (x∈[0,1100),
@@ -89,7 +90,7 @@ _MMD_MAX_RGB_DIST2 = 64
 
 # -- Sub-rectangle crops within the combined GIF ----------------------
 #
-# Two upstream canvas layouts are accepted: legacy 1352x570 and current
+# These apply to the two 1352-wide canvas layouts: legacy 1352x570 and
 # 1352x769 (as of 2026-09 upstream extended the canvas by 199 rows below
 # the map - pure white filler in the map column x<1100, a beige text
 # panel in the chrome column x>=1100).  The radar map area is identical
@@ -114,13 +115,29 @@ _MMD_SUBRECTS: dict[str, tuple[int, int, int, int]] = {
 
 # Accepted canvas sizes so a malformed or layout-shifted upstream GIF
 # can't blow past expected bounds.  The 2026-09 canvas extension added
-# 199 rows below the map (rows 0-569 unchanged), hence two heights.
+# 199 rows below the map (rows 0-569 unchanged), hence two heights of the
+# 1352-wide canvas.
 _MMD_WIDTH = 1352
 _MMD_HEIGHT_LEGACY = 570
 _MMD_HEIGHT_CURRENT = 769
+
+# Rescaled layout (seen from 2026-12): the map shrank to 1070x530 px, with
+# the chrome panel at x>=1070.  Palette, frame count and coverage are
+# unchanged.  Origin and scale come from fitting the basemap's land/sea
+# pixels to the Natural Earth 1:10m coastline (98.5% of them agree).  The
+# equirectangular approximation is within ~4 km of the native Albers
+# projection at the main cities, growing to ~11 km in the map's corners.
+_MMD_RESCALED_SIZE = (1322, 530)
+_MMD_RESCALED_MAP_WIDTH = 1070
+_MMD_RESCALED_WEST = 96.899       # longitude of the map's left edge
+_MMD_RESCALED_NORTH = 9.149       # latitude of the map's top edge
+_MMD_RESCALED_PX_PER_LON = 44.585
+_MMD_RESCALED_PX_PER_LAT = 49.880
+
 _MMD_ACCEPTED_SIZES = frozenset({
     (_MMD_WIDTH, _MMD_HEIGHT_LEGACY),
     (_MMD_WIDTH, _MMD_HEIGHT_CURRENT),
+    _MMD_RESCALED_SIZE,
 })
 _MMD_EXPECTED_FRAMES = 6
 
@@ -172,14 +189,35 @@ def _decode_mmd_palette(rgb: np.ndarray) -> np.ndarray:
 
 
 def _extract_region(full_rgb: np.ndarray, region_name: str) -> np.ndarray:
-    """Crop ``full_rgb`` (Hx1352x3) to the sub-rectangle for region_name.
+    """Extract the pixels of region_name, on its grid, from one frame.
 
-    Works for both accepted canvas heights (570 legacy, 769 current) -
-    the sub-rectangles only touch rows 0-569, which are identical in
-    both layouts.
+    The 1352-wide layouts (570 legacy, 769 tall) are cropped - the
+    sub-rectangles only touch rows 0-569, which are identical in both.
+    The rescaled 1322x530 layout is resampled.
     """
+    if full_rgb.shape[:2] == _MMD_RESCALED_SIZE[::-1]:
+        return _resample_region(full_rgb, region_name)
     y0, y1, x0, x1 = _MMD_SUBRECTS[region_name]
     return full_rgb[y0:y1, x0:x1]
+
+
+def _resample_region(full_rgb: np.ndarray, region_name: str) -> np.ndarray:
+    """Nearest-neighbour sample region_name from a 1322x530 frame.
+
+    Nearest keeps the discrete palette colours intact.  Cells beyond the
+    map's edge (a ~0.3 degree strip in the east of MYEAST) stay black,
+    which the palette decoder treats as "no data".
+    """
+    region = next(r for r in _LOCAL_REGIONS if r.name == region_name)
+    lon = region.west + (np.arange(region.width) + 0.5) * region.pixel_size
+    lat = region.north - (np.arange(region.height) + 0.5) * region.pixel_size_y
+    x = np.floor((lon - _MMD_RESCALED_WEST) * _MMD_RESCALED_PX_PER_LON).astype(int)
+    y = np.floor((_MMD_RESCALED_NORTH - lat) * _MMD_RESCALED_PX_PER_LAT).astype(int)
+    in_x = (x >= 0) & (x < _MMD_RESCALED_MAP_WIDTH)
+    in_y = (y >= 0) & (y < _MMD_RESCALED_SIZE[1])
+    out = np.zeros((region.height, region.width, 3), dtype=full_rgb.dtype)
+    out[np.ix_(in_y, in_x)] = full_rgb[np.ix_(y[in_y], x[in_x])]
+    return out
 
 
 # 3×3 kernel for the morphological close that bridges thin holes punched

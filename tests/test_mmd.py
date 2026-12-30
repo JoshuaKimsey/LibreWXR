@@ -29,6 +29,7 @@ from librewxr.sources.regional.southeast_asia.malaysia.radar.mmd.source import (
     _MMD_HEIGHT_LEGACY,
     _MMD_WIDTH,
     _MMD_PALETTE,
+    _MMD_RESCALED_SIZE,
     _MMD_SUBRECTS,
     _parse_last_modified,
 )
@@ -179,6 +180,39 @@ class TestExtractRegion:
         sub = _extract_region(full, "MYEAST")
         r = REGIONS["MYEAST"]
         assert sub.shape == (r.height, r.width, 3)
+
+    @pytest.mark.parametrize("region_name, lat, lon, x, y", [
+        # Pixels of cities in the 1322x530 layout, read off its coastline
+        # through the native Albers projection rather than from the
+        # equirectangular numbers in the source.
+        ("MYPENINSULAR", 5.41, 100.33, 154, 186),   # Penang
+        ("MYPENINSULAR", 1.35, 103.82, 308, 390),   # Singapore
+        ("MYEAST", 1.55, 110.34, 600, 380),         # Kuching
+        ("MYEAST", 4.25, 117.89, 936, 244),         # Tawau
+    ])
+    def test_rescaled_layout_puts_cities_in_place(
+        self, region_name, lat, lon, x, y,
+    ):
+        width, height = _MMD_RESCALED_SIZE
+        full = np.zeros((height, width, 3), dtype=np.uint8)
+        # 5x5 px, as the approximation may be off by up to 2 px.
+        full[y - 2:y + 3, x - 2:x + 3] = _MMD_PALETTE[10][:3]
+        r = REGIONS[region_name]
+        sub = _extract_region(full, region_name)
+        assert sub.shape == (r.height, r.width, 3)
+        row = int((r.north - lat) / r.pixel_size_y)
+        col = int((lon - r.west) / r.pixel_size)
+        assert tuple(sub[row, col]) == _MMD_PALETTE[10][:3]
+        assert 20 < np.count_nonzero(sub.any(axis=2)) < 45
+
+    def test_rescaled_layout_ignores_the_chrome_panel(self):
+        # MYEAST reaches slightly beyond the smaller map, where the
+        # legend with its palette colours begins.
+        width, height = _MMD_RESCALED_SIZE
+        full = np.zeros((height, width, 3), dtype=np.uint8)
+        full[:, 1070:] = _MMD_PALETTE[10][:3]
+        for region_name in ("MYPENINSULAR", "MYEAST"):
+            assert not _extract_region(full, region_name).any()
 
     def test_sub_rectangles_dont_overlap(self):
         # MYPENINSULAR and MYEAST cover disjoint x-ranges separated by
@@ -496,6 +530,30 @@ class TestGifDecode:
                     f"{region_name} grid differs between 1352x570 and "
                     f"1352x769 layouts at ts {ts}"
                 )
+
+    def test_rescaled_layout_decodes_both_regions(self):
+        width, height = _MMD_RESCALED_SIZE
+        frames = []
+        for i in range(6):
+            arr = np.zeros((height, width, 3), dtype=np.uint8)
+            arr[:, :435] = _MMD_PALETTE[10][:3]
+            arr[:, 435:1070] = _MMD_PALETTE[5][:3]
+            arr[5 + i, 1200] = (i * 30, i * 30, i * 30)
+            frames.append(Image.fromarray(arr, mode="RGB"))
+        buf = io.BytesIO()
+        frames[0].save(
+            buf, format="GIF", save_all=True, append_images=frames[1:],
+            duration=1000, loop=0, disposal=2,
+        )
+        cache = MMDSource()._decode_gif(buf.getvalue(), 0)
+        assert len(cache) == 6
+        for per_region in cache.values():
+            for name, stop in (("MYPENINSULAR", 10), ("MYEAST", 5)):
+                grid = per_region[name]
+                r = REGIONS[name]
+                assert grid.shape == (r.height, r.width)
+                expected = int((_MMD_PALETTE[stop][3] + 32.0) * 2.0)
+                assert np.bincount(grid.ravel()).argmax() == expected
 
     def test_1352x600_gif_raises(self):
         # 1352 wide but neither 570 nor 769 tall - a canvas size we have

@@ -10,8 +10,10 @@ a single animated GIF from `api.met.gov.my/static/images/radar-latest.gif`.
 | `MYPENINSULAR` | Peninsular Malaysia + N. Sumatra + Singapore |
 | `MYEAST`       | East Malaysia (Borneo) + Brunei              |
 
-Both regions are sub-rectangles of the same 1352×570 combined GIF — one
-HTTP fetch per cycle is shared between them.
+Both regions come from the same combined GIF — one HTTP fetch per cycle
+is shared between them.  They are crops of its 1352-pixel-wide layouts;
+the smaller 1322×530 layout, seen from 2026-12, is resampled onto the
+same grids.
 
 ## Cadence & latency
 
